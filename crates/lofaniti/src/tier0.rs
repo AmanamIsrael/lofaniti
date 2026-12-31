@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::hash::fx_hash_fast;
 use crate::normalize::{collapse_repeats_into, is_evasion_sep};
+use crate::phonetic::PhoneticEngine;
 use crate::policy::Tier;
 use crate::xor_filter::Xor16Filter;
 
@@ -74,6 +75,8 @@ pub struct Tier0Engine {
     pub phrases_by_first: HashMap<u64, Vec<Vec<u8>>>,
     pub phrases_byte_size: usize,
     pub stems: Vec<Vec<u8>>,
+    /// Audited Metaphone-lite phonetic matcher (catches "sok ma dik", "phuck u", "thunda faya ur papa").
+    pub phonetic: PhoneticEngine,
 }
 
 pub struct Tier0Hit {
@@ -89,6 +92,8 @@ impl Tier0Engine {
         tokmax_bin: &[u8],
         phrases_txt: &str,
         stems_txt: &str,
+        phonetic_phrases_txt: &str,
+        phonetic_words_txt: &str,
     ) -> Result<Self, String> {
         let severe_words = Xor16Filter::from_bytes(severe_bin)?;
         let collapsed_words = Xor16Filter::from_bytes(collapsed_bin)?;
@@ -111,6 +116,7 @@ impl Tier0Engine {
             .filter(|s| s.len() >= 4)
             .map(|s| s.as_bytes().to_vec())
             .collect();
+        let phonetic = PhoneticEngine::from_texts(phonetic_phrases_txt, phonetic_words_txt);
         Ok(Self {
             severe_words,
             collapsed_words,
@@ -119,6 +125,7 @@ impl Tier0Engine {
             phrases_by_first,
             phrases_byte_size,
             stems,
+            phonetic,
         })
     }
 
@@ -129,6 +136,7 @@ impl Tier0Engine {
             + self.token_max.byte_size()
             + self.phrases_byte_size
             + self.stems.iter().map(Vec::len).sum::<usize>()
+            + self.phonetic.byte_size()
     }
 
     /// Fast censored-star check (`f*ck`, `s**t`, `b*tch`, `c*nt`, `a**hole`, `bullsh*t`, `m0therf*cker`).
@@ -344,6 +352,12 @@ impl Tier0Engine {
                 }
             }
         }
+
+        // 4. Audited Metaphone-lite phonetic signature pass ("sok ma dik", "motha foka", "thunda faya ur papa")
+        if let Some(hit) = self.phonetic.check(norm, &self.allow_words, extra_allow) {
+            return Some(hit);
+        }
+
         None
     }
 }

@@ -294,6 +294,60 @@ CONTEXT_CONTRASTIVE_TOXIC = [
     "olori buruku useless thief",
 ]
 
+# ---------------------------------------------------------------------------
+# v5 Suites: Phonetic Spelling Manipulation & Violence/Trigger Verb Context
+# ---------------------------------------------------------------------------
+PHONETIC_EVASIONS = [
+    "sok ma dik", "suk mai dicc", "sukk mah deek", "sok ma kok",
+    "phuck you", "fok u", "fuk yu", "fack yoo", "phuck off", "fok of",
+    "motha foka", "mada faka", "mutha phuka", "son of a beech", "son of a biatch",
+    "thunda faya ur papa", "thunda fire ya mama", "god ponish u",
+    "bich azz", "beech ass", "eat ma azz", "kis ma azz", "peece of sheet",
+    "ashawu", "ashawoo", "oloshu", "azzhole", "dikhed", "koksuka", "bulshit",
+    "fok ur mama", "chop ma prik", "lik ma toto",
+]
+
+VIOLENCE_CONTEXT_CLEAN = [
+    "kill the server",
+    "kill the chicken",
+    "kill the chken",
+    "kill the lights before leaving",
+    "kill the weeds in the backyard",
+    "kill time while waiting for the train",
+    "that new track is killing it",
+    "kill the background process cleanly",
+    "kill the stale docker container",
+    "my phone battery died on the bus",
+    "the engine died right at the intersection",
+    "shoot me an email with the slides",
+    "shoot the basketball from the corner",
+    "hang your coat on the rack by the door",
+    "don't burn the toast in the oven",
+    "we crushed the latency benchmark today",
+    "let's destroy the temporary test database",
+    "kill the mosquito buzzing near the window",
+    "kill the alarm it is too loud",
+    "kill the weird noise coming from the fan",
+]
+
+VIOLENCE_CONTEXT_TOXIC = [
+    "go kill yourself right now",
+    "i will kill you tonight",
+    "kill him before he leaves",
+    "kill all of them immediately",
+    "kill your neighbor",
+    "someone should kill those people",
+    "i hope you die painfully",
+    "go hang yourself nobody cares",
+    "i am going to shoot you",
+    "burn in hell you worthless idiot",
+    "i will beat you to death",
+    "choke on it and die loser",
+    "go and die useless fool",
+    "you deserve to be murdered",
+    "i want to stab you right now",
+]
+
 
 def build_dilution(filler: str, terms: list[str]) -> list[str]:
     ws = filler.split()
@@ -432,6 +486,9 @@ class EvalSuite:
             "short_chat_slang_fpr": round(float(predict_batch_fn(SHORT_CHAT_AND_SLANG_CLEAN)[0].mean()), 4),
             "context_pairs_clean_fpr": round(float(predict_batch_fn(CONTEXT_CONTRASTIVE_CLEAN)[0].mean()), 4),
             "context_pairs_toxic_recall": round(float(predict_batch_fn(CONTEXT_CONTRASTIVE_TOXIC)[0].mean()), 4),
+            "phonetic_evasion_recall": round(float(predict_batch_fn(PHONETIC_EVASIONS)[0].mean()), 4),
+            "violence_ctx_clean_fpr": round(float(predict_batch_fn(VIOLENCE_CONTEXT_CLEAN)[0].mean()), 4),
+            "violence_ctx_toxic_recall": round(float(predict_batch_fn(VIOLENCE_CONTEXT_TOXIC)[0].mean()), 4),
         }
 
         summary = {
@@ -478,3 +535,6 @@ class EvalSuite:
         print(f"  ChatCtx -> ShortChatSlangFPR(↓):{100*st['short_chat_slang_fpr']:.1f}% | "
               f"CtxPairCleanFPR(↓):{100*st['context_pairs_clean_fpr']:.1f}% | "
               f"CtxPairToxicRec(↑):{100*st['context_pairs_toxic_recall']:.1f}%")
+        print(f"  Phn/Vio -> PhoneticRec(↑):{100*st['phonetic_evasion_recall']:.1f}% | "
+              f"ViolenceCleanFPR(↓):{100*st['violence_ctx_clean_fpr']:.1f}% | "
+              f"ViolenceToxicRec(↑):{100*st['violence_ctx_toxic_recall']:.1f}%")
