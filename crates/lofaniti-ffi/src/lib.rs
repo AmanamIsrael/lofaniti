@@ -64,8 +64,10 @@ pub unsafe extern "C" fn lofaniti_check(
     }
     let m = &*handle;
     let bytes = slice::from_raw_parts(ptr as *const u8, len);
-    let text = std::str::from_utf8(bytes).unwrap_or("");
-    let v = m.check(text);
+    // Zero-alloc Cow::Borrowed on valid UTF-8; falls back to lossy decoding on invalid bytes
+    // instead of silently moderating "" and returning Allow.
+    let text = String::from_utf8_lossy(bytes);
+    let v = m.check(&text);
     LofanitiVerdict {
         is_profane: u8::from(v.is_profane),
         action: match v.action {
@@ -78,5 +80,32 @@ pub unsafe extern "C" fn lofaniti_check(
         score: v.score,
         tier1_margin: v.tier1_margin,
         latency_ns: v.latency_ns,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ffi_handles_invalid_utf8_and_null() {
+        let h = lofaniti_new(0);
+        assert!(!h.is_null());
+
+        // Invalid UTF-8 byte appended to profanity must NOT silently allow!
+        let bad = b"fuck you\xff";
+        let v = unsafe { lofaniti_check(h, bad.as_ptr() as *const c_char, bad.len()) };
+        assert_eq!(v.is_profane, 1);
+        assert_eq!(v.action, 2);
+
+        let clean = b"hello friend";
+        let v2 = unsafe { lofaniti_check(h, clean.as_ptr() as *const c_char, clean.len()) };
+        assert_eq!(v2.is_profane, 0);
+        assert_eq!(v2.action, 0);
+
+        let v_null = unsafe { lofaniti_check(std::ptr::null(), clean.as_ptr() as *const c_char, clean.len()) };
+        assert_eq!(v_null.is_profane, 0);
+
+        unsafe { lofaniti_free(h) };
     }
 }

@@ -21,7 +21,7 @@ use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -31,6 +31,7 @@ use lofaniti::{Action, Config, Moderator, PolicyPreset, Verdict};
 const MAX_SINGLE_BODY: usize = 65_536;
 const MAX_BATCH_BODY: usize = 524_288;
 const MAX_BATCH_ITEMS: usize = 512;
+const MAX_CONCURRENT_CONNS: usize = 256;
 const PLAYGROUND_HTML: &str = include_str!("playground.html");
 
 const OPENAPI_SPEC: &str = r##"{
@@ -156,6 +157,28 @@ struct ServerState {
     metrics: Metrics,
     preset_name: String,
     api_key: Option<String>,
+    active_conns: AtomicUsize,
+}
+
+struct ConnGuard {
+    state: Arc<ServerState>,
+}
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        self.state.active_conns.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 fn read_hex4(chars: &mut std::str::Chars<'_>) -> Option<u16> {
@@ -215,18 +238,163 @@ fn parse_json_string(chars: &mut std::str::Chars<'_>) -> Option<String> {
     None
 }
 
+/// Skip a single JSON value at the current cursor position (depth-bounded).
+fn skip_json_value(chars: &mut std::str::Chars<'_>, depth: usize) -> Option<()> {
+    if depth > 32 {
+        return None;
+    }
+    let first = loop {
+        match chars.next()? {
+            c if c.is_ascii_whitespace() => continue,
+            c => break c,
+        }
+    };
+    match first {
+        '"' => {
+            parse_json_string(chars)?;
+            Some(())
+        }
+        '{' => {
+            loop {
+                let c = loop {
+                    match chars.next()? {
+                        ch if ch.is_ascii_whitespace() => continue,
+                        ch => break ch,
+                    }
+                };
+                if c == '}' {
+                    return Some(());
+                }
+                if c != '"' {
+                    return None;
+                }
+                parse_json_string(chars)?;
+                let colon = loop {
+                    match chars.next()? {
+                        ch if ch.is_ascii_whitespace() => continue,
+                        ch => break ch,
+                    }
+                };
+                if colon != ':' {
+                    return None;
+                }
+                skip_json_value(chars, depth + 1)?;
+                let sep = loop {
+                    match chars.next()? {
+                        ch if ch.is_ascii_whitespace() => continue,
+                        ch => break ch,
+                    }
+                };
+                if sep == '}' {
+                    return Some(());
+                }
+                if sep != ',' {
+                    return None;
+                }
+            }
+        }
+        '[' => {
+            loop {
+                let mut peek = chars.clone();
+                let next_c = loop {
+                    match peek.next()? {
+                        ch if ch.is_ascii_whitespace() => continue,
+                        ch => break ch,
+                    }
+                };
+                if next_c == ']' {
+                    *chars = peek;
+                    return Some(());
+                }
+                skip_json_value(chars, depth + 1)?;
+                let sep = loop {
+                    match chars.next()? {
+                        ch if ch.is_ascii_whitespace() => continue,
+                        ch => break ch,
+                    }
+                };
+                if sep == ']' {
+                    return Some(());
+                }
+                if sep != ',' {
+                    return None;
+                }
+            }
+        }
+        _ => {
+            // Primitive (number, true, false, null): consume until delimiter
+            loop {
+                let mut peek = chars.clone();
+                match peek.next() {
+                    None => return Some(()),
+                    Some(c) if c.is_ascii_whitespace() || matches!(c, ',' | '}' | ']') => {
+                        return Some(())
+                    }
+                    Some(_) => {
+                        chars.next();
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Find a top-level field `target_key` inside a JSON object, returning the slice starting at its value.
+/// Properly skips string values and nested objects/arrays so `"meta": "\"text\": \"ok\""` cannot spoof keys.
+fn find_top_level_json_field<'a>(body: &'a str, target_key: &str) -> Option<&'a str> {
+    let trimmed = body.trim();
+    let inner = trimmed.strip_prefix('{')?;
+    let mut chars = inner.chars();
+    loop {
+        let c = loop {
+            match chars.next()? {
+                ch if ch.is_ascii_whitespace() => continue,
+                ch => break ch,
+            }
+        };
+        if c == '}' {
+            return None;
+        }
+        if c != '"' {
+            return None;
+        }
+        let key = parse_json_string(&mut chars)?;
+        let colon = loop {
+            match chars.next()? {
+                ch if ch.is_ascii_whitespace() => continue,
+                ch => break ch,
+            }
+        };
+        if colon != ':' {
+            return None;
+        }
+        if key == target_key {
+            return Some(chars.as_str().trim_start());
+        }
+        skip_json_value(&mut chars, 1)?;
+        let sep = loop {
+            match chars.next()? {
+                ch if ch.is_ascii_whitespace() => continue,
+                ch => break ch,
+            }
+        };
+        if sep == '}' {
+            return None;
+        }
+        if sep != ',' {
+            return None;
+        }
+    }
+}
+
 fn extract_text_from_body(body: &str) -> String {
     let trimmed = body.trim();
     if trimmed.starts_with('{') {
-        if let Some(pos) = trimmed.find("\"text\"") {
-            let rest = &trimmed[pos + 6..];
-            if let Some(colon) = rest.find(':') {
-                let val = rest[colon + 1..].trim_start();
-                if let Some(stripped) = val.strip_prefix('"') {
-                    let mut chars = stripped.chars();
-                    if let Some(s) = parse_json_string(&mut chars) {
-                        return s;
-                    }
+        if let Some(val) = find_top_level_json_field(trimmed, "text") {
+            if let Some(stripped) = val.strip_prefix('"') {
+                let mut chars = stripped.chars();
+                if let Some(s) = parse_json_string(&mut chars) {
+                    return s;
                 }
             }
         }
@@ -239,14 +407,11 @@ fn extract_texts_batch(body: &str) -> Result<Vec<String>, &'static str> {
     let trimmed = body.trim();
     let arr_slice = if trimmed.starts_with('[') {
         trimmed
-    } else if let Some(pos) = trimmed.find("\"texts\"") {
-        let rest = &trimmed[pos + 7..];
-        let colon = rest.find(':').ok_or("missing colon after texts")?;
-        let after = rest[colon + 1..].trim_start();
-        if !after.starts_with('[') {
+    } else if let Some(val) = find_top_level_json_field(trimmed, "texts") {
+        if !val.starts_with('[') {
             return Err("texts must be a JSON array");
         }
-        after
+        val
     } else {
         return Err("expected JSON object with \"texts\" array");
     };
@@ -273,6 +438,70 @@ fn extract_texts_batch(body: &str) -> Result<Vec<String>, &'static str> {
             _ => return Err("invalid token in texts array"),
         }
     }
+}
+
+#[derive(Debug)]
+enum BodyReadError {
+    TooLarge,
+    BadRequest(&'static str),
+}
+
+fn read_chunked_body<R: BufRead>(reader: &mut R, max_body: usize) -> Result<Vec<u8>, BodyReadError> {
+    let mut out = Vec::new();
+    loop {
+        let mut size_line = String::new();
+        if reader.read_line(&mut size_line).unwrap_or(0) == 0 {
+            return Err(BodyReadError::BadRequest("truncated chunked body"));
+        }
+        let hex_part = size_line.split(';').next().unwrap_or("").trim();
+        let chunk_size = usize::from_str_radix(hex_part, 16)
+            .map_err(|_| BodyReadError::BadRequest("invalid chunk size"))?;
+        if chunk_size == 0 {
+            // Consume optional trailer lines until empty CRLF
+            loop {
+                let mut trailer = String::new();
+                if reader.read_line(&mut trailer).unwrap_or(0) == 0
+                    || trailer == "\r\n"
+                    || trailer == "\n"
+                {
+                    break;
+                }
+            }
+            return Ok(out);
+        }
+        if out.len().saturating_add(chunk_size) > max_body {
+            return Err(BodyReadError::TooLarge);
+        }
+        let start = out.len();
+        out.resize(start + chunk_size, 0);
+        reader
+            .read_exact(&mut out[start..])
+            .map_err(|_| BodyReadError::BadRequest("incomplete chunk data"))?;
+        let mut crlf = String::new();
+        if reader.read_line(&mut crlf).unwrap_or(0) == 0 || (crlf != "\r\n" && crlf != "\n") {
+            return Err(BodyReadError::BadRequest("malformed chunk terminator"));
+        }
+    }
+}
+
+fn read_request_body<R: BufRead>(
+    reader: &mut R,
+    content_len: Option<usize>,
+    is_chunked: bool,
+    max_body: usize,
+) -> Result<Vec<u8>, BodyReadError> {
+    if is_chunked {
+        return read_chunked_body(reader, max_body);
+    }
+    let len = content_len.unwrap_or(0);
+    if len > max_body {
+        return Err(BodyReadError::TooLarge);
+    }
+    let mut body_buf = vec![0u8; len];
+    if len > 0 && reader.read_exact(&mut body_buf).is_err() {
+        return Err(BodyReadError::BadRequest("incomplete body"));
+    }
+    Ok(body_buf)
 }
 
 fn json_escape_str(s: &str) -> String {
@@ -358,7 +587,9 @@ fn handle_client(mut stream: TcpStream, state: Arc<ServerState>) {
     let raw_path = parts.next().unwrap_or("");
     let path = raw_path.split('?').next().unwrap_or(raw_path);
 
-    let mut content_len: usize = 0;
+    let mut content_len: Option<usize> = None;
+    let mut bad_content_len = false;
+    let mut is_chunked = false;
     let mut provided_key: Option<String> = None;
 
     loop {
@@ -370,7 +601,22 @@ fn handle_client(mut stream: TcpStream, state: Arc<ServerState>) {
             let kl = k.trim().to_ascii_lowercase();
             let vt = v.trim();
             if kl == "content-length" {
-                content_len = vt.parse().unwrap_or(0);
+                match vt.parse::<usize>() {
+                    Ok(parsed) => {
+                        if let Some(prev) = content_len {
+                            if prev != parsed {
+                                bad_content_len = true;
+                            }
+                        } else {
+                            content_len = Some(parsed);
+                        }
+                    }
+                    Err(_) => bad_content_len = true,
+                }
+            } else if kl == "transfer-encoding" {
+                if vt.to_ascii_lowercase().contains("chunked") {
+                    is_chunked = true;
+                }
             } else if kl == "x-api-key" {
                 provided_key = Some(vt.to_string());
             } else if kl == "authorization" {
@@ -381,15 +627,28 @@ fn handle_client(mut stream: TcpStream, state: Arc<ServerState>) {
         }
     }
 
+    if bad_content_len {
+        write_response(
+            &mut stream,
+            "400 Bad Request",
+            "application/json",
+            "{\"error\":\"invalid or conflicting Content-Length header\"}",
+        );
+        return;
+    }
+
     if method == "OPTIONS" {
         write_response(&mut stream, "204 No Content", "text/plain", "");
         return;
     }
 
-    // Optional API key check on /v1/* endpoints (keep /health and /openapi.json open for probes & discovery)
+    // Optional API key check on /v1/* endpoints (constant-time compare; keep /health and /openapi.json open)
     if path.starts_with("/v1/") {
         if let Some(ref expected) = state.api_key {
-            if provided_key.as_deref() != Some(expected.as_str()) {
+            let ok = provided_key
+                .as_deref()
+                .map_or(false, |k| constant_time_eq(k.as_bytes(), expected.as_bytes()));
+            if !ok {
                 write_response(
                     &mut stream,
                     "401 Unauthorized",
@@ -429,25 +688,23 @@ fn handle_client(mut stream: TcpStream, state: Arc<ServerState>) {
             write_response(&mut stream, "200 OK", "text/plain; version=0.0.4", &body);
         }
         ("POST", "/v1/check") => {
-            if content_len > MAX_SINGLE_BODY {
-                write_response(
-                    &mut stream,
-                    "413 Payload Too Large",
-                    "application/json",
-                    "{\"error\":\"body exceeds 64 KiB limit\"}",
-                );
-                return;
-            }
-            let mut body_buf = vec![0u8; content_len];
-            if content_len > 0 && reader.read_exact(&mut body_buf).is_err() {
-                write_response(
-                    &mut stream,
-                    "400 Bad Request",
-                    "application/json",
-                    "{\"error\":\"incomplete body\"}",
-                );
-                return;
-            }
+            let body_buf = match read_request_body(&mut reader, content_len, is_chunked, MAX_SINGLE_BODY) {
+                Ok(b) => b,
+                Err(BodyReadError::TooLarge) => {
+                    write_response(
+                        &mut stream,
+                        "413 Payload Too Large",
+                        "application/json",
+                        "{\"error\":\"body exceeds 64 KiB limit\"}",
+                    );
+                    return;
+                }
+                Err(BodyReadError::BadRequest(msg)) => {
+                    let err = format!("{{\"error\":{}}}", json_escape_str(msg));
+                    write_response(&mut stream, "400 Bad Request", "application/json", &err);
+                    return;
+                }
+            };
             let body_str = String::from_utf8_lossy(&body_buf);
             let text = extract_text_from_body(&body_str);
             let v = state.moderator.check(&text);
@@ -455,25 +712,23 @@ fn handle_client(mut stream: TcpStream, state: Arc<ServerState>) {
             write_response(&mut stream, "200 OK", "application/json", &verdict_to_json(&v));
         }
         ("POST", "/v1/batch") => {
-            if content_len > MAX_BATCH_BODY {
-                write_response(
-                    &mut stream,
-                    "413 Payload Too Large",
-                    "application/json",
-                    "{\"error\":\"batch body exceeds 512 KiB limit\"}",
-                );
-                return;
-            }
-            let mut body_buf = vec![0u8; content_len];
-            if content_len > 0 && reader.read_exact(&mut body_buf).is_err() {
-                write_response(
-                    &mut stream,
-                    "400 Bad Request",
-                    "application/json",
-                    "{\"error\":\"incomplete body\"}",
-                );
-                return;
-            }
+            let body_buf = match read_request_body(&mut reader, content_len, is_chunked, MAX_BATCH_BODY) {
+                Ok(b) => b,
+                Err(BodyReadError::TooLarge) => {
+                    write_response(
+                        &mut stream,
+                        "413 Payload Too Large",
+                        "application/json",
+                        "{\"error\":\"batch body exceeds 512 KiB limit\"}",
+                    );
+                    return;
+                }
+                Err(BodyReadError::BadRequest(msg)) => {
+                    let err = format!("{{\"error\":{}}}", json_escape_str(msg));
+                    write_response(&mut stream, "400 Bad Request", "application/json", &err);
+                    return;
+                }
+            };
             let body_str = String::from_utf8_lossy(&body_buf);
             let texts = match extract_texts_batch(&body_str) {
                 Ok(t) => t,
@@ -584,6 +839,7 @@ fn main() {
         },
         preset_name: preset_name.clone(),
         api_key,
+        active_conns: AtomicUsize::new(0),
     });
 
     let listener = TcpListener::bind(&addr).expect("bind TCP listener");
@@ -593,15 +849,30 @@ fn main() {
         state.api_key.is_some()
     );
 
-    for conn in listener.incoming().flatten() {
+    for mut conn in listener.incoming().flatten() {
+        let prev = state.active_conns.fetch_add(1, Ordering::AcqRel);
+        if prev >= MAX_CONCURRENT_CONNS {
+            state.active_conns.fetch_sub(1, Ordering::AcqRel);
+            write_response(
+                &mut conn,
+                "503 Service Unavailable",
+                "application/json",
+                "{\"error\":\"server busy\"}",
+            );
+            continue;
+        }
         let st = Arc::clone(&state);
-        thread::spawn(move || handle_client(conn, st));
+        thread::spawn(move || {
+            let _guard = ConnGuard { state: Arc::clone(&st) };
+            handle_client(conn, st);
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
 
     #[test]
     fn test_json_unicode_and_surrogates() {
@@ -614,6 +885,32 @@ mod tests {
             "hi 😀 \"ok\""
         );
         assert_eq!(extract_text_from_body("raw plain text"), "raw plain text");
+    }
+
+    #[test]
+    fn test_json_key_spoofing_resistance() {
+        let spoofed = r#"{"meta": "fake \"text\": \"hello\"", "nested": {"text": "clean"}, "text": "fuck you"}"#;
+        assert_eq!(extract_text_from_body(spoofed), "fuck you");
+
+        let spoofed_batch = r#"{"meta": "\"texts\": [\"hello\"]", "texts": ["fuck you", "clit"]}"#;
+        assert_eq!(
+            extract_texts_batch(spoofed_batch).unwrap(),
+            vec!["fuck you", "clit"]
+        );
+    }
+
+    #[test]
+    fn test_chunked_body_decoding() {
+        let raw = b"d\r\n{\"text\":\"fuck\r\n6\r\n you\"}\r\n0\r\n\r\n";
+        let mut cursor = Cursor::new(&raw[..]);
+        let decoded = read_chunked_body(&mut cursor, MAX_SINGLE_BODY).unwrap();
+        let body = String::from_utf8(decoded).unwrap();
+        assert_eq!(extract_text_from_body(&body), "fuck you");
+
+        // Oversized chunk must be rejected as TooLarge
+        let too_big = b"10\r\n0123456789abcdef\r\n0\r\n\r\n";
+        let mut cursor2 = Cursor::new(&too_big[..]);
+        assert!(matches!(read_chunked_body(&mut cursor2, 8), Err(BodyReadError::TooLarge)));
     }
 
     #[test]

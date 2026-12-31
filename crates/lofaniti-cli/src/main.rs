@@ -8,6 +8,24 @@ use std::time::Instant;
 
 use lofaniti::Moderator;
 
+fn json_escape_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn cmd_check(m: &Moderator, text: &str) {
     let v = m.check(text);
     println!(
@@ -20,7 +38,7 @@ fn cmd_check(m: &Moderator, text: &str) {
         v.tier.as_str(),
         v.route.as_str(),
         match &v.matched {
-            Some(s) => format!("{:?}", s),
+            Some(s) => json_escape_str(s),
             None => "null".to_string(),
         },
         v.latency_ns
