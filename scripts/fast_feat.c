@@ -15,10 +15,10 @@ static inline uint64_t fx_hash_fast(const uint8_t *data, size_t len, uint64_t se
 }
 
 /*
- * Bit-identical feature extractor matching Rust lofaniti Tier 1:
+ * v3 Bit-identical feature extractor matching Rust lofaniti Tier 1 & Tier 1.5:
  *   - Word unigrams (seed=1) + word bigrams (mix(prev, curr))
- *   - UTF-8 byte 3..6-grams over padded text (skipping masked bytes == 0x01 for allowlisted Scunthorpe tokens!)
- * Writes hashed bucket indices into out_idx (up to max_out) and returns count.
+ *   - UTF-8 byte 3..6-grams (skipping Scunthorpe-allowlisted bytes)
+ *   - Non-ASCII 9-byte n-grams (captures 3-char CJK/Devanagari/Amharic phrases at 0 cost on ASCII!)
  */
 int32_t extract_features_c(
     const uint8_t *buf,
@@ -32,11 +32,16 @@ int32_t extract_features_c(
     const uint64_t K2 = 0xBF58476D1CE4E5B9ULL;
     int32_t count = 0;
 
-    // 1. Word unigrams & bigrams on buf[1 .. len-1] (buf has leading & trailing space)
+    // 1. Word unigrams & ordered word bigrams on buf[1 .. len-1]
     int32_t i = 1;
     int32_t end = len - 1;
     int has_prev = 0;
     uint64_t prev_h = 0;
+    int has_non_ascii = 0;
+    for (int32_t p = 1; p < end; p++) {
+        if (buf[p] >= 0x80) { has_non_ascii = 1; break; }
+    }
+
     while (i < end) {
         while (i < end && (buf[i] == ' ' || buf[i] == '\t' || buf[i] == '\n' || buf[i] == '\r')) i++;
         int32_t start = i;
@@ -55,7 +60,7 @@ int32_t extract_features_c(
         }
     }
 
-    // 2. UTF-8 byte 3..6-grams (skip any n-gram overlapping a Scunthorpe-allowlisted byte!)
+    // 2. UTF-8 byte 3..6-grams (skip Scunthorpe-masked bytes)
     for (int32_t n = 3; n <= 6; n++) {
         if (len < n) continue;
         for (int32_t j = 0; j <= len - n; j++) {
@@ -68,6 +73,16 @@ int32_t extract_features_c(
             }
             uint64_t h = fx_hash_fast(buf + j, (size_t)n, (uint64_t)n);
             if (count < max_out) out_idx[count++] = (int32_t)(h >> shift);
+        }
+    }
+
+    // 3. Non-ASCII 9-byte n-grams (captures 3-char CJK/Devanagari/Amharic insults cleanly!)
+    if (has_non_ascii && len >= 9) {
+        for (int32_t j = 1; j <= end - 9; j++) {
+            if (buf[j] >= 0x80 && (buf[j] & 0xC0) != 0x80) { // UTF-8 char boundary!
+                uint64_t h = fx_hash_fast(buf + j, 9, 9ULL);
+                if (count < max_out) out_idx[count++] = (int32_t)(h >> shift);
+            }
         }
     }
     return count;

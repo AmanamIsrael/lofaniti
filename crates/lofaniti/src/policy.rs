@@ -123,10 +123,12 @@ pub struct Config {
     pub flag_threshold: f32,
     /// Probability threshold above which messages are `Block`ed (default `0.55`).
     pub block_threshold: f32,
-    /// Tier 1 confident-clean margin below which Tier 2 ONNX is skipped (default `-24.0`).
+    /// Combined Tier 1+1.5 confident-clean logit below which Tier 2 ONNX is skipped (default `-1.7`).
     pub cascade_clean_margin: f32,
-    /// Tier 1 confident-toxic margin above which Tier 2 ONNX is skipped (default `28.0`).
+    /// Combined Tier 1+1.5 confident-toxic logit above which Tier 2 ONNX is skipped (default `2.0`).
     pub cascade_toxic_margin: f32,
+    /// Learned 8 KB router threshold above which messages stay on African/Pidgin Rust tiers (default `-6.0`).
+    pub router_african_threshold: f32,
     /// Blend weight on Tier 2 ONNX when escalated (`0.60` = 40% Tier 1 + 60% Tier 2).
     pub tier2_blend_weight: f32,
     /// Enable Tier 0 word/phrase/obfuscation/token-max fast path (default `true`).
@@ -151,8 +153,9 @@ impl Config {
             PolicyPreset::Strict => Self {
                 flag_threshold: 0.35,
                 block_threshold: 0.48,
-                cascade_clean_margin: -28.0,
-                cascade_toxic_margin: 24.0,
+                cascade_clean_margin: -2.0,
+                cascade_toxic_margin: 1.8,
+                router_african_threshold: -6.0,
                 tier2_blend_weight: 0.60,
                 enable_tier0: true,
                 enable_tier2: true,
@@ -162,8 +165,9 @@ impl Config {
             PolicyPreset::Balanced => Self {
                 flag_threshold: 0.45,
                 block_threshold: 0.50,
-                cascade_clean_margin: -24.0,
-                cascade_toxic_margin: 28.0,
+                cascade_clean_margin: -1.7,
+                cascade_toxic_margin: 2.0,
+                router_african_threshold: -6.0,
                 tier2_blend_weight: 0.60,
                 enable_tier0: true,
                 enable_tier2: true,
@@ -173,8 +177,9 @@ impl Config {
             PolicyPreset::Permissive => Self {
                 flag_threshold: 0.62,
                 block_threshold: 0.78,
-                cascade_clean_margin: -18.0,
-                cascade_toxic_margin: 34.0,
+                cascade_clean_margin: -1.3,
+                cascade_toxic_margin: 2.5,
+                router_african_threshold: -6.0,
                 tier2_blend_weight: 0.60,
                 enable_tier0: true,
                 enable_tier2: true,

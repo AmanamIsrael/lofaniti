@@ -19,15 +19,16 @@
 
 **20 benchmarked languages:** `en`, `pcm` (Nigerian Pidgin), `yor`, `ibo`, `hau`, `swa`, `am`, `es`, `fr`, `de`, `it`, `ru`, `uk`, `tt`, `ar`, `he`, `hi`, `hin`, `zh`, `ja` (+ 25-language audited dictionaries).
 
-## Benchmarks (v2, Intel i3-4160T)
+## Benchmarks (v3, Intel i3-4160T)
 
 | Metric | Pure Rust (Tier 0+1) | 3-Tier Cascade | Standalone DistilBERT INT8 |
 |---|---:|---:|---:|
-| **20-Lang Macro BalAcc** | 81.5% | **85.1%** | 81.5% |
-| **Nigerian Pidgin (`pcm`)** | 74.4% | **76.7%** | 70.0% |
-| **5-African Macro** | **80.0%** | 77.5% | 57.8% |
-| **Jigsaw BalAcc / Clean FPR** | **94.0%** / 4.6% | 93.1% / 4.8% | 82.3% / 6.3% |
-| **Dilution / Obfuscation Recall** | **100%** / **95%** | **100%** / **95%** | 0% / 63% |
+| **20-Lang Macro BalAcc** | 81.7% *(Rust: 81.6%)* | **85.8%** | 81.5% |
+| **Nigerian Pidgin (`pcm`)** | 74.8% | **80.0%** | 70.0% |
+| **5-African Macro** | **80.3%** | 78.9% | 57.8% |
+| **Jigsaw BalAcc / Clean FPR** | **94.1%** / 5.0% | 94.1% / **4.1%** | 82.3% / 6.3% |
+| **Dilution / Obfuscation Recall** | **100%** / **96.7%** | **100%** / **96.7%** | 0% / 63.3% |
+| **Scunthorpe / Benign-Trigger FPR** | **0.0%** / **6.7%** | 10.0% / 13.3% | 33.3% / 40.0% |
 | **Benign Pidgin / Identity FPR** | **0.0%** / **0.0%** | **0.0%** / **0.0%** | 30.0% / 0.0% |
 
 Full per-language baselines live in [`baselines/`](baselines/).
