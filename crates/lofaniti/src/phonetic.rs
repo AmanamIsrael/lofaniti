@@ -248,9 +248,20 @@ impl PhoneticEngine {
                             .map(|s| extra_allow.contains(s))
                             .unwrap_or(false));
                 if !allowed {
-                    let wh = fx_hash_fast(sig, SEED_WORD);
-                    if let Some(cands) = self.words.get(&wh) {
-                        if cands.iter().any(|c| c.as_slice() == sig) {
+                    if self.word_sig_matches(sig) {
+                        return Some(Tier0Hit {
+                            tier: Tier::Tier0Obfuscation,
+                            matched: format!(
+                                "phonetic:{}",
+                                String::from_utf8_lossy(tok)
+                            ),
+                        });
+                    }
+                    // Also check singular stem for trailing `-s`/`-z` plurals (`bloejobs`, `buttplugz`, `cumshotz`)
+                    if tok.len() >= 6 && matches!(tok[tok.len() - 1], b's' | b'z') {
+                        let mut sing_tmp = [0u8; 64];
+                        let sing_len = phonetic_token_into(&tok[..tok.len() - 1], &mut sing_tmp);
+                        if sing_len >= 3 && self.word_sig_matches(&sing_tmp[..sing_len]) {
                             return Some(Tier0Hit {
                                 tier: Tier::Tier0Obfuscation,
                                 matched: format!(
@@ -301,6 +312,14 @@ impl PhoneticEngine {
             return self.match_phrases(&pbuf[..plen], &tok_spans[..n_toks]);
         }
         None
+    }
+
+    #[inline]
+    fn word_sig_matches(&self, sig: &[u8]) -> bool {
+        let wh = fx_hash_fast(sig, SEED_WORD);
+        self.words
+            .get(&wh)
+            .map_or(false, |cands| cands.iter().any(|c| c.as_slice() == sig))
     }
 
     #[inline]

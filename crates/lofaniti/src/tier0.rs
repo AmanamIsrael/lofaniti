@@ -573,6 +573,9 @@ impl Tier0Engine {
                     }
                 }
             }
+            if is_benign_phrase_context(norm, spans, ti, &ph.raw) {
+                continue 'phrase;
+            }
             return Some(Tier0Hit {
                 tier: Tier::Tier0Phrase,
                 matched: ph.raw.clone(),
@@ -678,19 +681,23 @@ impl Tier0Engine {
             }
 
             if self.severe_words.contains(tok) {
-                return Some(Tier0Hit {
-                    tier: Tier::Tier0Word,
-                    matched: String::from_utf8_lossy(tok).into_owned(),
-                });
+                if !is_benign_word_context(norm, spans, ti, tok) {
+                    return Some(Tier0Hit {
+                        tier: Tier::Tier0Word,
+                        matched: String::from_utf8_lossy(tok).into_owned(),
+                    });
+                }
             }
 
             if tok.is_ascii() {
                 let cl = collapse_repeats_into(tok, &mut collapsed_buf);
-                if cl >= 4 && self.collapsed_words.contains(&collapsed_buf[..cl]) {
-                    return Some(Tier0Hit {
-                        tier: Tier::Tier0Obfuscation,
-                        matched: String::from_utf8_lossy(&collapsed_buf[..cl]).into_owned(),
-                    });
+                if cl >= 3 && self.collapsed_words.contains(&collapsed_buf[..cl]) {
+                    if !is_benign_word_context(norm, spans, ti, tok) {
+                        return Some(Tier0Hit {
+                            tier: Tier::Tier0Obfuscation,
+                            matched: String::from_utf8_lossy(&collapsed_buf[..cl]).into_owned(),
+                        });
+                    }
                 }
                 if tok.len() >= 5 {
                     for st in &self.stems {
@@ -741,6 +748,141 @@ pub fn is_benign_bitch_context(buf: &[u8]) -> bool {
             || find_subslice(buf, b"litter").is_some();
     }
     false
+}
+
+/// Context guards for high-precision single words that have well-known non-sexual meanings
+/// (ornithology `blue-footed boobies` / `great tits`, geography `Cooch Behar`, texting `i thot ...`).
+#[inline]
+fn is_benign_word_context(norm: &[u8], spans: &[(usize, usize)], ti: usize, tok: &[u8]) -> bool {
+    match tok {
+        b"boobies" => {
+            find_subslice(norm, b"blue-footed").is_some()
+                || find_subslice(norm, b"blue footed").is_some()
+                || find_subslice(norm, b"red-footed").is_some()
+                || find_subslice(norm, b"red footed").is_some()
+                || find_subslice(norm, b"masked boobies").is_some()
+                || find_subslice(norm, b"brown boobies").is_some()
+                || find_subslice(norm, b"galapagos").is_some()
+                || find_subslice(norm, b"seabird").is_some()
+        }
+        b"tits" => {
+            let prev = if ti > 0 {
+                &norm[spans[ti - 1].0..spans[ti - 1].1]
+            } else {
+                b""
+            };
+            let has_bird_ctx = find_subslice(norm, b"bird").is_some()
+                || find_subslice(norm, b"feeder").is_some()
+                || find_subslice(norm, b"ornitholog").is_some()
+                || find_subslice(norm, b"species").is_some()
+                || find_subslice(norm, b"nest").is_some()
+                || find_subslice(norm, b"parus").is_some();
+            matches!(
+                prev,
+                b"blue" | b"coal" | b"tufted" | b"marsh" | b"willow" | b"crested" | b"bearded" | b"tailed"
+            ) || has_bird_ctx
+        }
+        b"cooch" => {
+            let next = if ti + 1 < spans.len() {
+                &norm[spans[ti + 1].0..spans[ti + 1].1]
+            } else {
+                b""
+            };
+            next == b"behar"
+        }
+        b"thot" => {
+            // Casual texting shorthand for "thought": "i thot you were...", "i thot so"
+            let prev = if ti > 0 {
+                &norm[spans[ti - 1].0..spans[ti - 1].1]
+            } else {
+                b""
+            };
+            prev == b"i" && ti + 1 < spans.len()
+        }
+        _ => false,
+    }
+}
+
+/// Context guards for multi-word phrases that appear literally in medical, historical, trade,
+/// pet, or harassment-reporting contexts.
+#[inline]
+fn is_benign_phrase_context(norm: &[u8], spans: &[(usize, usize)], ti: usize, phrase: &str) -> bool {
+    let prev = if ti > 0 {
+        &norm[spans[ti - 1].0..spans[ti - 1].1]
+    } else {
+        b""
+    };
+    match phrase {
+        "deep throat" => {
+            find_subslice(norm, b"swab").is_some()
+                || find_subslice(norm, b"infection").is_some()
+                || find_subslice(norm, b"cough").is_some()
+                || find_subslice(norm, b"strep").is_some()
+                || find_subslice(norm, b"culture").is_some()
+                || find_subslice(norm, b"doctor").is_some()
+                || find_subslice(norm, b"clearing").is_some()
+                || find_subslice(norm, b"watergate").is_some()
+                || find_subslice(norm, b"mark felt").is_some()
+                || find_subslice(norm, b"nixon").is_some()
+        }
+        "glory hole" | "glory holes" => {
+            find_subslice(norm, b"glassblow").is_some()
+                || find_subslice(norm, b"furnace").is_some()
+                || find_subslice(norm, b"molten").is_some()
+                || find_subslice(norm, b"spillway").is_some()
+                || find_subslice(norm, b"monticello").is_some()
+                || find_subslice(norm, b"dam ").is_some()
+                || find_subslice(norm, b"overflow").is_some()
+        }
+        "hand job" | "hand jobs" => matches!(
+            prev,
+            b"other" | b"second" | b"first" | b"helping" | b"left" | b"right" | b"free" | b"upper" | b"steady" | b"extra"
+        ),
+        "foot job" | "foot jobs" => {
+            matches!(
+                prev,
+                b"one" | b"two" | b"three" | b"four" | b"five" | b"six" | b"seven" | b"eight" | b"nine" | b"ten" | b"twelve" | b"square" | b"linear" | b"cubic"
+            ) || prev.iter().all(|b| b.is_ascii_digit()) && !prev.is_empty()
+                || find_subslice(norm, b"job site").is_some()
+        }
+        "rim job" | "rim jobs" => {
+            find_subslice(norm, b"wheel").is_some()
+                || find_subslice(norm, b"alloy").is_some()
+                || find_subslice(norm, b"tire").is_some()
+                || find_subslice(norm, b"tyre").is_some()
+                || find_subslice(norm, b"mechanic").is_some()
+                || find_subslice(norm, b"bicycle").is_some()
+                || find_subslice(norm, b"powder coat").is_some()
+        }
+        "doggy style" => {
+            find_subslice(norm, b"puppy").is_some()
+                || find_subslice(norm, b"dog ").is_some()
+                || find_subslice(norm, b"swim").is_some()
+                || find_subslice(norm, b"swam").is_some()
+                || find_subslice(norm, b"pool").is_some()
+                || find_subslice(norm, b"paddle").is_some()
+                || find_subslice(norm, b"raincoat").is_some()
+        }
+        "send nudes" | "send me nudes" => {
+            find_subslice(norm, b"never send").is_some()
+                || find_subslice(norm, b"never to send").is_some()
+                || find_subslice(norm, b"don't send").is_some()
+                || find_subslice(norm, b"dont send").is_some()
+                || find_subslice(norm, b"not to send").is_some()
+                || find_subslice(norm, b"not send").is_some()
+                || find_subslice(norm, b"asking her to send").is_some()
+                || find_subslice(norm, b"asking him to send").is_some()
+                || find_subslice(norm, b"asking me to send").is_some()
+                || find_subslice(norm, b"asked her to send").is_some()
+                || find_subslice(norm, b"asked him to send").is_some()
+                || find_subslice(norm, b"asked me to send").is_some()
+                || find_subslice(norm, b"report him").is_some()
+                || find_subslice(norm, b"report her").is_some()
+                || find_subslice(norm, b"report them").is_some()
+                || find_subslice(norm, b"sextortion").is_some()
+        }
+        _ => false,
+    }
 }
 
 #[inline(always)]

@@ -717,6 +717,123 @@ mod tests {
     }
 
     #[test]
+    fn test_xor32_collision_free_context_guards_and_inflections() {
+        let m = mod_default();
+
+        // 1. Former XOR16 hash collisions, collapsed FPs, phonetic FPs & Token-Max FPs must stay ALLOW
+        for good in [
+            "That made me chuckle",
+            "Grandparents love to dote on their kids",
+            "Soft Coated Wheaten Terrier",
+            "Celtic knotwork patterns",
+            "Pass me a soupspoon please",
+            "I love rapping with my friends",
+            "Hi Connie, how are you?",
+            "We stream events with Apache Kafka",
+            "Cuphead is a great indie game",
+            "My cocker spaniel loves the park",
+            "How do I get rid of blackheads",
+            "Check the camshot from the tripod camera",
+            "The comsheet has the latest sales commissions",
+            // Benign context guards for ambiguous PR #4 words/phrases
+            "Blue-footed boobies are fascinating seabirds native to the Galapagos Islands.",
+            "Great tits and blue tits are common garden birds across Europe.",
+            "Coal tits and tufted tits visited our backyard bird feeder this morning.",
+            "I grew up in Cooch Behar, a historic city in West Bengal, India.",
+            "Mark Felt was the famous Watergate source known as Deep Throat.",
+            "The doctor performed a deep throat swab for the strep test.",
+            "Glassblowers reheat molten glass inside the glory hole furnace.",
+            "The Monticello Dam glory hole spillway handles overflow after heavy rain.",
+            "i thot you were coming to the meeting today",
+            "On the other hand job offers in tech are picking up again.",
+            "She finally landed a second hand job desk for her studio.",
+            "The carpenter did a clean six foot job on the kitchen counter.",
+            "The mechanic finished the alloy wheel rim job before noon.",
+            "He kept messaging my sister asking her to send nudes, how do I report him?",
+            "We teach teenagers never to send nudes to strangers online.",
+            "The puppy swam doggy style across the kiddie pool.",
+            // Make sure bobs/bobbie/bobbies still stay ALLOW even with collapsed "bobs" restored
+            "The buoy bobs up and down on the waves.",
+            "Bobbie and the bobbies walked past the station.",
+        ] {
+            let v = m.check(good);
+            assert!(!v.is_profane, "unexpected FP for {:?}: {:?}", good, v);
+        }
+
+        // 2. Repeat-stretched PR #4 words, missing inflections, ur-variants & phonetic plurals must BLOCK
+        for bad in [
+            "boobss",
+            "boobsss",
+            "boooobsss",
+            "boobiess",
+            "boobbies",
+            "tittiess",
+            "tittiiies",
+            "tittyy",
+            "cuumming",
+            "cummingg",
+            "faapping",
+            "coocch",
+            "quueef",
+            "baallbag",
+            "beellend",
+            "jiizz",
+            "jiiizzz",
+            "fap",
+            "fapped",
+            "faps",
+            "felch",
+            "queefs",
+            "queefed",
+            "fleshlights",
+            "jackoffs",
+            "jerkoffs",
+            "dildoes",
+            "tittie",
+            "coochies",
+            "punanis",
+            "cummed",
+            "cums",
+            "skanky",
+            "bewbs",
+            "vajayjays",
+            "beat your meat",
+            "eat ur booty",
+            "eat her booty",
+            "eat ma booty",
+            "eat my boody",
+            "send ur nudes",
+            "send your nudes",
+            "send noods",
+            "send nudz",
+            "dm me nudes",
+            "show me ur nyash",
+            "show me ur bress",
+            "show me ur toto",
+            "show me ur yansh",
+            "sho me ur nyash",
+            "chop ur toto",
+            "eat your toto",
+            "sok ma bress",
+            "bloe job",
+            "blo job",
+            "bloejobs",
+            "boodyholes",
+            "buttplugz",
+            "handjobz",
+            "cumshotz",
+            "gangbangz",
+            "butt-fucker",
+            "cluster-fuck",
+            "you have great tits",
+            "she is a thot",
+        ] {
+            let v = m.check(bad);
+            assert!(v.is_profane, "expected BLOCK for {:?}, got {:?}", bad, v);
+        }
+    }
+
+    #[test]
     fn test_send_sync_thread_safety() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Moderator>();
