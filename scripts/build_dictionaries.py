@@ -137,7 +137,7 @@ EN_SEVERE_SUBSTR_STEMS = [
 # Unambiguous English words that should ALWAYS be context-gated (never unconditional hard-block!)
 EN_FORCE_CONTEXT_GATED = {
     "ass", "hell", "damn", "damned", "crap", "dick", "cock", "pussy", "bitch",
-    "sex", "sexual", "sexy", "porn", "porno", "tit", "tits", "boob", "boobs",
+    "sex", "sexual", "sexy", "porn", "porno", "tit", "boob",
     "breast", "breasts", "cum", "fag", "negro", "chink", "spic", "suck", "sucks",
     "screw", "screwed", "ho", "hoe", "hoes", "piss", "pissed", "bloody", "bugger",
     "bollocks", "arse", "crapshoot", "kill", "die", "dead", "murder", "rape",

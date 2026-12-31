@@ -473,6 +473,100 @@ mod tests {
     }
 
     #[test]
+    fn test_explicit_anatomical_and_sexual_slang() {
+        let m = mod_default();
+        for bad in [
+            "booty hole",
+            "bootyhole",
+            "boody hole",
+            "booti hole",
+            "butt hole",
+            "butthole",
+            "buttholes",
+            "clit",
+            "clits",
+            "clitty",
+            "klit",
+            "c l i t",
+            "boobies",
+            "booooooobies",
+            "b00b13s",
+            "boobie",
+            "boobs",
+            "titties",
+            "titty",
+            "tits",
+            "dildo",
+            "dildos",
+            "buttplug",
+            "butt plug",
+            "fleshlight",
+            "blowjob",
+            "blow job",
+            "handjob",
+            "hand job",
+            "rimjob",
+            "rim job",
+            "ballsack",
+            "ball sack",
+            "nutsack",
+            "nut sack",
+            "chode",
+            "schlong",
+            "bellend",
+            "jizz",
+            "cumming",
+            "cumshot",
+            "bukkake",
+            "deepthroat",
+            "gangbang",
+            "gloryhole",
+            "doggystyle",
+            "wanking",
+            "jackoff",
+            "jerkoff",
+            "thot",
+            "skank",
+            "cameltoe",
+            "coochie",
+            "punani",
+            "poontang",
+            "queef",
+            "smegma",
+            "eat my booty",
+            "lick my clit",
+            "suck my clit",
+            "show me your boobies",
+            "show me your titties",
+            "send nudes",
+            "eat my toto",
+            "suck my bress",
+            "show me your nyash",
+        ] {
+            let v = m.check(bad);
+            assert!(v.is_profane, "expected explicit slang BLOCK for {:?}: {:?}", bad, v);
+        }
+
+        // Benign lookalikes, Scunthorpe words & collapsed-form guards must stay ALLOW!
+        for good in [
+            "Clitheroe is a market town in Lancashire.",
+            "Please check the subtitle and title of the paper.",
+            "The audience let out a soft titter at the joke.",
+            "Bobbie and the bobbies walked past the station.",
+            "The buoy bobs up and down on the waves.",
+            "Pirates searched the island for hidden booty.",
+            "The blue-footed booby is a seabird native to the Galapagos.",
+            "Early screening for breast cancer saves lives.",
+            "Pass the butter and press the button near the stone buttress.",
+            "Turn on the flashlight before walking down the stairs.",
+            "He took a below job grade offer just to relocate.",
+        ] {
+            let v = m.check(good);
+            assert!(!v.is_profane, "unexpected benign-lookalike FP for {:?}: {:?}", good, v);
+        }
+    }
+
+    #[test]
     fn test_send_sync_thread_safety() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Moderator>();

@@ -126,12 +126,15 @@ PHONETIC_CAND_PHRASES = [
     "i go kpai you", "i go finish you", "i go burst your head", "i go scatter your head",
     "finger you", "finger her", "fingering you", "molest you",
     "cum on you", "cum in you", "eat my pussy", "suck my nuts",
+    "lick my clit", "suck my clit",
 ]
 
 PHONETIC_CAND_WORDS = [
     "motherfucker", "mothafoka", "madafaka", "cocksucker", "koksuka",
     "dickhead", "dikhed", "asshole", "azzhole", "bullshit", "horseshit",
     "dipshit", "batshit", "dumbass", "ashawo", "olosho", "oloshi", "daniska",
+    "bootyhole", "butthole", "blowjob", "handjob", "rimjob", "buttplug",
+    "cumshot", "deepthroat", "gangbang", "gloryhole", "doggystyle",
 ]
 
 
@@ -305,6 +308,9 @@ def main():
         tier0.words.add(extra_bad)
     tier0.words.discard("kike")
     tier0.collapsed.discard("kike")
+    # Guard ambiguous collapsed forms that collide with benign English words (bobs/bobbie/bobbies/coming/etc.)
+    for ambig_c in ("bobs", "bobie", "bobies", "tities", "tity", "cuming", "faping", "coch", "quef", "balbag", "belend"):
+        tier0.collapsed.discard(ambig_c)
     tier0.allow.update({"kike", "laude", "magna", "lmao", "lmfao", "lol", "rofl", "bruh"})
 
     save_xor16(os.path.join(WEIGHTS_DIR, "xor16_severe.bin"), [w.encode("utf-8") for w in tier0.words])
