@@ -3,6 +3,7 @@
 
 use crate::hash::{fx_hash_fast, mix_bigram, mix_skip_bigram};
 use crate::policy::LanguageRoute;
+use crate::tier0::is_benign_bitch_context;
 use crate::xor_filter::Xor16Filter;
 
 #[derive(Clone, Debug)]
@@ -163,8 +164,7 @@ impl Tier1Engine {
     #[inline]
     pub fn build_skip_mask(padded: &[u8], allow_filter: &Xor16Filter, mask_out: &mut [u8; 514]) -> bool {
         let cap_len = padded.len().min(514);
-        let has_benign_bitch = padded[..cap_len].windows(12).any(|w| w == b"female bitch")
-            || padded[..cap_len].windows(9).any(|w| w == b"bitch dog");
+        let has_benign_bitch = is_benign_bitch_context(&padded[..cap_len]);
         let mut any = false;
         let mut i = 1usize;
         let end = cap_len - 1;
