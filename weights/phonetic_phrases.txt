@@ -39,6 +39,7 @@ km in y
 km on y
 ks m as
 lk m as
+lk m klt
 mT fk
 mTr fkr
 md fk
@@ -48,6 +49,7 @@ ps of St
 sk m bls
 sk m dk
 sk m k
+sk m klt
 sk m nts
 sk m prk
 sn of a bC
