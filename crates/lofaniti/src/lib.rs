@@ -148,13 +148,24 @@ impl Moderator {
     pub fn check(&self, text: &str) -> Verdict {
         let t0 = Instant::now();
 
-        // Single-pass normalization into stack buffer (`padded = b" " + norm + b" "`)
-        let mut buf = [0u8; 2050];
-        buf[0] = b' ';
-        let norm_len = normalize_into(text, &mut buf[1..2049]);
-        buf[1 + norm_len] = b' ';
-        let padded = &buf[..norm_len + 2];
-        let norm_bytes = &buf[1..1 + norm_len];
+        // Single-pass normalization: zero-allocation stack path for <= 2048B, heap fallback up to 64 KiB
+        // so long messages cannot bypass Tier 0 by pushing profanity past byte 2048.
+        let mut stack_buf = [0u8; 2050];
+        let mut heap_buf: Vec<u8> = Vec::new();
+        let padded: &[u8] = if text.len() <= 2048 {
+            stack_buf[0] = b' ';
+            let norm_len = normalize_into(text, &mut stack_buf[1..2049]);
+            stack_buf[1 + norm_len] = b' ';
+            &stack_buf[..norm_len + 2]
+        } else {
+            let cap = text.len().min(65_536);
+            heap_buf.resize(cap + 2, 0);
+            heap_buf[0] = b' ';
+            let norm_len = normalize_into(text, &mut heap_buf[1..1 + cap]);
+            heap_buf[1 + norm_len] = b' ';
+            &heap_buf[..norm_len + 2]
+        };
+        let norm_bytes = &padded[1..padded.len() - 1];
 
         // 0. Per-tenant custom blocklist
         if !self.config.extra_blocklist.is_empty() {
@@ -563,6 +574,145 @@ mod tests {
         ] {
             let v = m.check(good);
             assert!(!v.is_profane, "unexpected benign-lookalike FP for {:?}: {:?}", good, v);
+        }
+    }
+
+    #[test]
+    fn test_normalizer_boundaries_separators_and_unicode_evasions() {
+        let m = mod_default();
+
+        // 1. Trailing `!` and `|` punctuation must not mutate profane tokens into misses
+        for bad in [
+            "clit!",
+            "boobs!",
+            "tits!",
+            "boobies!",
+            "titties!",
+            "dildo!",
+            "send nudes!",
+            "booty hole!",
+            "blow job!",
+            "hand job!",
+            "eat my booty!",
+            "eat my toto!",
+            "show me your nyash!",
+            "clit!!",
+            "sh!t!",
+            "cl!t!",
+            "clit|",
+        ] {
+            let v = m.check(bad);
+            assert!(v.is_profane, "expected BLOCK for trailing punct {:?}, got {:?}", bad, v);
+        }
+
+        // 2. iOS/macOS typography, emojis, NBSP, em-dashes, and styled Unicode blocks
+        for bad in [
+            "\u{201C}clit\u{201D}",
+            "\u{201C}boobies\u{201D}",
+            "clit\u{2019}s",
+            "dildo\u{2019}s",
+            "whore\u{2019}s",
+            "clit\u{2026}",
+            "boobies\u{2026}",
+            "clit\u{1F4A6}",
+            "boobies\u{1F60D}",
+            "titties\u{1F352}",
+            "dildo\u{1F346}",
+            "booty\u{00A0}hole",
+            "send\u{00A0}nudes",
+            "booty\u{2014}hole",
+            "blow\u{2014}job",
+            "clit\u{3002}",
+            // Styled Math / Enclosed / Cyrillic-only confusables
+            "\u{1D484}\u{1D48D}\u{1D48A}\u{1D495}", // bold italic clit
+            "\u{1D68C}\u{1D695}\u{1D692}\u{1D69D}", // monospace clit
+            "\u{1D554}\u{1D55D}\u{1D55A}\u{1D565}", // double-struck clit
+            "\u{24D2}\u{24DB}\u{24D8}\u{24E3}",     // circled clit
+            "\u{0442}\u{0456}\u{0442}\u{0455}",     // pure Cyrillic tits
+            "\u{0442}\u{0456}\u{0442}\u{0442}\u{0456}\u{0435}\u{0455}", // pure Cyrillic titties
+        ] {
+            let v = m.check(bad);
+            assert!(v.is_profane, "expected BLOCK for Unicode evasion {:?}, got {:?}", bad, v);
+        }
+
+        // 3. Phrase separators, stretched phrase words, 1->l leet, @mentions, spaced-with-prefix, >2048B
+        for bad in [
+            "booty-hole",
+            "blow-job",
+            "hand-job",
+            "rim-job",
+            "butt-plug",
+            "send-nudes",
+            "booty  hole",
+            "send  nudes",
+            "eat  my  booty",
+            "booty\nhole",
+            "send\tnudes",
+            "booty_hole",
+            "booty.hole",
+            "send nuuuudes",
+            "eaaaaat my booty",
+            "boooooty hoooole",
+            "bloooow jooob",
+            "c1it",
+            "d11do",
+            "di1do",
+            "b1owjob",
+            "f1eshlight",
+            "s1ut",
+            "@clit",
+            "@boobs",
+            "a c l i t",
+            "a b o o b s",
+            "c  l  i  t",
+            "c/l/i/t",
+            "c,l,i,t",
+            "c~l~i~t",
+            "**f*ck**",
+            "f*ck!",
+            "s**t!",
+            "c*nt!",
+            "cl*t",
+            "b**bs",
+            "$clit",
+            "+clit",
+            "clit@",
+            "boobs$",
+            "b 0 0 b 1 3 s",
+            "shut up bitch who asked you",
+        ] {
+            let v = m.check(bad);
+            assert!(v.is_profane, "expected BLOCK for evasion {:?}, got {:?}", bad, v);
+        }
+        let long_tail = format!("{}fuck you send nudes clit", "hello there friends ".repeat(120));
+        assert!(m.check(&long_tail).is_profane, "expected BLOCK past 2048 bytes");
+
+        // 4. Pure numbers, Python exponents, shell globs, clause punctuation, and Russian must stay ALLOW
+        for good in [
+            "Your verification code is 7175",
+            "Order #7175 shipped today",
+            "The confirmation number is 7177135",
+            "Total price is $7175",
+            "code 7 1 7 5",
+            "7 1 7 5",
+            "user@example.com",
+            "a/b/c and x,y,z",
+            "Compute a**2 + b**2 in Python",
+            "In Python, a**b raises a to the power of b",
+            "Check feedback* in the glob pattern",
+            "git add fallback*",
+            "ls files/foo*.bak",
+            "rm -f file*.lock",
+            "match glob b*patch or b*switch",
+            "select wh*more from the wildcard list",
+            "glob pattern s*rt matches sort",
+            "On the other hand, job offers in tech are picking up again.",
+            "Wash your hand. Job starts at 9.",
+            "**feedback** and *fallback* look great",
+            "Как дела, мой друг? Сок очень вкусный!",
+        ] {
+            let v = m.check(good);
+            assert!(!v.is_profane, "unexpected FP for {:?}: {:?}", good, v);
         }
     }
 
