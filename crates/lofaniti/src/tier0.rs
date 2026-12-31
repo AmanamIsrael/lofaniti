@@ -104,7 +104,7 @@ impl Tier0Engine {
         for line in phrases_txt.lines().map(str::trim).filter(|s| s.len() >= 4) {
             let bytes = line.as_bytes();
             let first_end = bytes.iter().position(|&b| !is_word_byte(b)).unwrap_or(bytes.len());
-            if first_end >= 2 {
+            if first_end >= 1 {
                 let fh = fx_hash_fast(&bytes[..first_end], 99);
                 phrases_byte_size += bytes.len();
                 phrases_by_first.entry(fh).or_default().push(bytes.to_vec());
@@ -278,11 +278,12 @@ impl Tier0Engine {
                 i += 1;
             }
             let tok = &norm[start..i];
-            if tok.len() < 2 {
+            if tok.is_empty() {
                 continue;
             }
 
             // O(1) multi-word severe phrase check triggered ONLY if this token starts a known phrase!
+            // Checked for 1-char tokens too so "i go end you" and "u dey mad" match in nanoseconds.
             if has_space && !self.phrases_by_first.is_empty() {
                 let fh = fx_hash_fast(tok, 99);
                 if let Some(cands) = self.phrases_by_first.get(&fh) {

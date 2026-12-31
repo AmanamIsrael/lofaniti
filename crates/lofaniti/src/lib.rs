@@ -437,6 +437,15 @@ mod tests {
             "oloshu",
             "go kill yourself",
             "i will kill you tonight",
+            "i go end you",
+            "i go end u",
+            "i go kpai you",
+            "i go finish you",
+            "i go burst your head",
+            "finger you",
+            "finga u",
+            "finger her",
+            "cum in you",
         ] {
             let v = m.check(bad);
             assert!(v.is_profane, "expected phonetic/threat BLOCK for {:?}: {:?}", bad, v);
@@ -450,6 +459,13 @@ mod tests {
             "my phone battery died",
             "shoot me an email",
             "don't burn the rice",
+            "i go end the call",
+            "at the end of the day",
+            "my finger hurts",
+            "point your finger at the screen",
+            "cross your fingers for me",
+            "finger food at the party",
+            "abeg naa blow me na you god wan use",
         ] {
             let v = m.check(good);
             assert!(!v.is_profane, "unexpected violence-context FP for {:?}: {:?}", good, v);

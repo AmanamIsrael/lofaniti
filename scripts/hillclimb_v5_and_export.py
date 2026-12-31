@@ -122,6 +122,10 @@ PHONETIC_CAND_PHRASES = [
     "god punish you", "god punish your", "ogun kill you",
     "chop my prick", "your mama dey mad", "your papa dey mad",
     "your mama na fool", "your mama na ashawo", "your papa na bastard",
+    "i go end you", "go end you", "i will end you", "end your life", "end yourself",
+    "i go kpai you", "i go finish you", "i go burst your head", "i go scatter your head",
+    "finger you", "finger her", "fingering you", "molest you",
+    "cum on you", "cum in you", "eat my pussy", "suck my nuts",
 ]
 
 PHONETIC_CAND_WORDS = [

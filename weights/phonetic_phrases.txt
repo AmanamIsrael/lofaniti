@@ -11,26 +11,44 @@ bl St
 bt St
 dmb as
 dp St
+end yr lf
+end yrslf
 et m as
+et m ps
 fk of
 fk yr m
 fk yr mTr
 fk yr p
+fng hr
+fngr hr
+fngr y
+fngrng y
+g end y
 g fk yrslf
 gd pnS y
 gd pnS yr
 hrs St
+i g brst yr hd
+i g end y
+i g fnS y
+i g kp y
+i g sktr yr hd
+i wl end y
 jk as
+km in y
+km on y
 ks m as
 lk m as
 mT fk
 mTr fkr
 md fk
+mlst y
 ogn kl y
 ps of St
 sk m bls
 sk m dk
 sk m k
+sk m nts
 sk m prk
 sn of a bC
 yr m d md
