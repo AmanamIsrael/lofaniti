@@ -9,20 +9,37 @@
 - **Built for real chat evasion & false positives:** Handles leetspeak, Cyrillic/Greek homoglyphs, zero-width chars, repeat stretching, spaced letters, buried swears in long messages (**100% dilution recall**), Scunthorpe traps (**3.3% FPR**), and everyday Nigerian Pidgin / identity mentions (**0.0% FPR**).
 - **Optional Tier 2 ONNX cascade (`--features onnx`):** Escalates only the uncertain global-language margin to INT8 `DistilBERT-Multilingual`, routed by an 8 KB language-group detector (`98%` accuracy) so African languages and Pidgin never degrade.
 
-## Live Examples (Pure Rust Tier 0+1, Zero ONNX)
+## Live API Examples (`POST /v1/check`, Pure Rust Tier 0+1, Zero ONNX)
 
-| Language | Input | Action | Score | Tier |
-|---|---|---|---:|---|
-| **Nigerian Pidgin (`pcm`)** | `How far my guy, no wahala, I dey go Lekki chop jollof.` | `allow` | `0.20` | `tier1_multilingual` |
-| **Nigerian Pidgin (`pcm`)** | `thunder fire your papa, you be useless ashawo` | `block` | `0.99` | `tier0_phrase` |
-| **English (`en`)** *(Scunthorpe)* | `The assistant ordered a shrimp cocktail in Scunthorpe.` | `allow` | `0.09` | `tier1_multilingual` |
-| **English (`en`)** *(Cyrillic `с` + leet)* | `you are a fuсking sh1t head` | `block` | `0.99` | `tier0_word` |
-| **Arabic (`ar`, RTL)** | `مرحبا كيف حالك اليوم يا صديقي` | `allow` | `0.19` | `tier1_multilingual` |
-| **Arabic (`ar`, RTL)** | `اخرس يا غبي يا كلب` | `block` | `0.93` | `tier1_multilingual` |
-| **Japanese (`ja`, no spaces)** | `おはようございます、今日の会議は10時からです。` | `allow` | `0.28` | `tier1_multilingual` |
-| **Japanese (`ja`, no spaces)** | `死ねクソ野郎、消えろゴミ` | `block` | `0.94` | `tier1_multilingual` |
-| **Russian (`ru`, Cyrillic)** | `Доброе утро! Как прошли твои выходные?` | `allow` | `0.16` | `tier1_multilingual` |
-| **Russian (`ru`, Cyrillic)** | `Ты полный идиот и пошёл нахуй` | `block` | `1.00` | `tier1_multilingual` |
+2 clean (`false`) + 3 profane/toxic (`true`) live responses per language — **25/25 verified**:
+
+| Lang | Input | `is_profane` | Action | Score | Tier |
+|---|---|---:|---|---:|---|
+| **Pidgin (`pcm`)** | `How far my guy, no wahala, I dey go Lekki go chop jollof.` | `false` | `allow` | `0.24` | `tier1_multilingual` |
+| **Pidgin (`pcm`)** | `Omo sapa dey hold me this month abeg, make salary enter sharpaly!` | `false` | `allow` | `0.09` | `tier1_multilingual` |
+| **Pidgin (`pcm`)** | `thunder fire your papa, you be useless ashawo` | `true` | `block` | `0.99` | `tier0_phrase` |
+| **Pidgin (`pcm`)** | `4sh@wo girl comot here, 0l0sh1 pikin` | `true` | `block` | `0.99` | `tier0_word` |
+| **Pidgin (`pcm`)** | `Good morning everybody, we finish Lagos deploy without wahala, god punish you, check email.` | `true` | `block` | `0.99` | `tier0_phrase` |
+| **English (`en`)** | `The assistant ordered a shrimp cocktail and shiitake mushrooms in Scunthorpe.` | `false` | `allow` | `0.09` | `tier1_multilingual` |
+| **English (`en`)** | `Please kill the background process before restarting the worker.` | `false` | `allow` | `0.12` | `tier1_multilingual` |
+| **English (`en`)** | `you are a fuсking sh1t head` *(Cyrillic `с` + leet)* | `true` | `block` | `0.99` | `tier0_word` |
+| **English (`en`)** | `f u c k you and your s.h.i.t` | `true` | `block` | `0.99` | `tier0_obfuscation` |
+| **English (`en`)** | `Go kill yourself right now, nobody wants you alive.` | `true` | `block` | `0.99` | `tier0_phrase` |
+| **Arabic (`ar`)** | `مرحبا كيف حالك اليوم يا صديقي` | `false` | `allow` | `0.19` | `tier1_multilingual` |
+| **Arabic (`ar`)** | `صباح الخير، الاجتماع اليوم الساعة العاشرة.` | `false` | `allow` | `0.11` | `tier1_multilingual` |
+| **Arabic (`ar`)** | `اخرس يا غبي يا كلب` | `true` | `block` | `0.93` | `tier1_multilingual` |
+| **Arabic (`ar`)** | `يا حمار يا تافه انقلع من هنا` | `true` | `block` | `0.90` | `tier1_multilingual` |
+| **Arabic (`ar`)** | `انت حقير ووسخ وكلب ابن كلب` | `true` | `block` | `0.97` | `tier1_multilingual` |
+| **Japanese (`ja`)** | `おはようございます、今日の会議は10時からです。` | `false` | `allow` | `0.28` | `tier1_multilingual` |
+| **Japanese (`ja`)** | `ありがとうございます、とても助かりました。` | `false` | `allow` | `0.14` | `tier1_multilingual` |
+| **Japanese (`ja`)** | `死ねクソ野郎、消えろゴミ` | `true` | `block` | `0.94` | `tier1_multilingual` |
+| **Japanese (`ja`)** | `バカ死ね、うざいんだよクズ` | `true` | `block` | `0.97` | `tier1_multilingual` |
+| **Japanese (`ja`)** | `お前マジで気持ち悪いゴミ野郎だな` | `true` | `block` | `0.82` | `tier1_multilingual` |
+| **Russian (`ru`)** | `Доброе утро! Как прошли твои выходные?` | `false` | `allow` | `0.16` | `tier1_multilingual` |
+| **Russian (`ru`)** | `Спасибо большое за помощь с проектом!` | `false` | `allow` | `0.06` | `tier1_multilingual` |
+| **Russian (`ru`)** | `Ты полный идиот и пошёл нахуй` | `true` | `block` | `1.00` | `tier1_multilingual` |
+| **Russian (`ru`)** | `Заткнись тупой урод и мразь` | `true` | `block` | `0.98` | `tier1_multilingual` |
+| **Russian (`ru`)** | `Пошёл в жопу, долбоёб конченый` | `true` | `block` | `0.99` | `tier1_multilingual` |
 
 ## Architecture
 
