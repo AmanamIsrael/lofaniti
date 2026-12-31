@@ -167,23 +167,27 @@ impl Moderator {
         };
         let norm_bytes = &padded[1..padded.len() - 1];
 
-        // 0. Per-tenant custom blocklist
+        // 0. Per-tenant custom blocklist (normalized, word-boundary matched so "ass" never blocks "class")
         if !self.config.extra_blocklist.is_empty() {
-            if let Ok(norm_str) = std::str::from_utf8(norm_bytes) {
-                for term in &self.config.extra_blocklist {
-                    if !term.is_empty() && norm_str.contains(term.as_str()) {
-                        return Verdict {
-                            is_profane: true,
-                            action: Action::Block,
-                            severity: Severity::Severe,
-                            score: 1.0,
-                            tier1_margin: 100.0,
-                            tier: Tier::CustomBlocklist,
-                            route: LanguageRoute::Global,
-                            matched: Some(term.clone()),
-                            latency_ns: t0.elapsed().as_nanos() as u64,
-                        };
-                    }
+            let mut tbuf = [0u8; 256];
+            for term in &self.config.extra_blocklist {
+                if term.is_empty() {
+                    continue;
+                }
+                let tlen = normalize_into(term, &mut tbuf);
+                let needle = &tbuf[..tlen];
+                if !needle.is_empty() && contains_word_bounded(norm_bytes, needle) {
+                    return Verdict {
+                        is_profane: true,
+                        action: Action::Block,
+                        severity: Severity::Severe,
+                        score: 1.0,
+                        tier1_margin: 100.0,
+                        tier: Tier::CustomBlocklist,
+                        route: LanguageRoute::Global,
+                        matched: Some(term.clone()),
+                        latency_ns: t0.elapsed().as_nanos() as u64,
+                    };
                 }
             }
         }
@@ -205,10 +209,11 @@ impl Moderator {
             }
         }
 
-        // 2. Tier 1 + Tier 1.5 fused: 20-lang Scunthorpe-masked Linear + Non-Linear Sparse MLP + 8 KB router
-        let (logit, route) = self.tier1.score_and_route(
+        // 2. Tier 1 + Tier 1.5 fused: 20-lang Scunthorpe-masked Linear + 8 KB router (respects extra_allowlist!)
+        let (logit, route) = self.tier1.score_and_route_with_allow(
             padded,
             &self.tier0.allow_words,
+            &self.config.extra_allowlist,
             self.config.router_african_threshold,
         );
         #[allow(unused_mut)]
@@ -266,6 +271,28 @@ impl Moderator {
     pub fn check_batch<'a>(&self, texts: &[&'a str]) -> Vec<Verdict> {
         texts.iter().map(|t| self.check(t)).collect()
     }
+}
+
+/// Word-boundary byte-slice search for per-tenant custom blocklist terms.
+#[inline]
+fn contains_word_bounded(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return false;
+    }
+    let is_wb = |b: u8| b.is_ascii_alphanumeric() || b >= 0x80;
+    let limit = haystack.len() - needle.len();
+    let mut i = 0;
+    while i <= limit {
+        if &haystack[i..i + needle.len()] == needle {
+            let left_ok = i == 0 || !is_wb(haystack[i - 1]);
+            let right_ok = i + needle.len() == haystack.len() || !is_wb(haystack[i + needle.len()]);
+            if left_ok && right_ok {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
 }
 
 #[cfg(test)]
@@ -831,6 +858,45 @@ mod tests {
             let v = m.check(bad);
             assert!(v.is_profane, "expected BLOCK for {:?}, got {:?}", bad, v);
         }
+    }
+
+    #[test]
+    fn test_custom_allowlist_and_word_bounded_blocklist() {
+        let mut cfg = Config::default();
+        cfg.extra_allowlist.insert("ass".to_string());
+        cfg.extra_allowlist.insert("clit".to_string());
+        cfg.extra_allowlist.insert("boobs".to_string());
+        cfg.extra_blocklist.push("SPAM-BOT".to_string());
+        cfg.extra_blocklist.push("cat".to_string());
+        let m = Moderator::embedded_with_config(cfg).expect("load embedded weights");
+
+        // extra_allowlist must hold across Tier 0 word, phrase, spaced, phonetic, AND Tier 1!
+        for allowed in [
+            "ass",
+            "clit",
+            "boobs",
+            "c l i t",
+            "discuss clit anatomy",
+            "show me your boobs",
+            "cool boobs poster",
+        ] {
+            let v = m.check(allowed);
+            assert!(!v.is_profane, "expected extra_allowlist ALLOW for {:?}, got {:?}", allowed, v);
+        }
+        // Even in a phrase whose remaining words trigger Tier 1 ("lick my ..."), Tier 0 phrase & phonetic must respect extra_allowlist
+        let v_lick = m.check("lick my clit");
+        assert!(
+            v_lick.tier != Tier::Tier0Phrase && v_lick.tier != Tier::Tier0Obfuscation,
+            "expected Tier 0 phrase & phonetic to respect extra_allowlist, got {:?}",
+            v_lick
+        );
+        // Unrelated profanity alongside allowlisted words must still BLOCK!
+        assert!(m.check("boobs you fucking idiot").is_profane);
+
+        // extra_blocklist must normalize terms and match on word boundaries only!
+        assert_eq!(m.check("buy from spam-bot now").tier, Tier::CustomBlocklist);
+        assert_eq!(m.check("my cat!").tier, Tier::CustomBlocklist);
+        assert!(!m.check("category and scatter and education").is_profane);
     }
 
     #[test]

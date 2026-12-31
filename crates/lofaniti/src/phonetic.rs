@@ -216,6 +216,7 @@ impl PhoneticEngine {
         let mut pbuf = [0u8; 1024];
         let mut plen = 0usize;
         let mut tok_spans = [(0u16, 0u16); 256];
+        let mut tok_allowed = [false; 256];
         let mut n_toks = 0usize;
         let mut sig_tmp = [0u8; 64];
 
@@ -240,13 +241,14 @@ impl PhoneticEngine {
             }
             let sig = &sig_tmp[..slen];
 
+            let is_extra_allowed = !extra_allow.is_empty()
+                && std::str::from_utf8(tok)
+                    .map(|s| extra_allow.contains(s))
+                    .unwrap_or(false);
+
             // Single-word phonetic check (only tokens >= 5 ASCII letters, respecting allowlist)
             if tok.len() >= 5 && !self.words.is_empty() {
-                let allowed = allow_words.contains(tok)
-                    || (!extra_allow.is_empty()
-                        && std::str::from_utf8(tok)
-                            .map(|s| extra_allow.contains(s))
-                            .unwrap_or(false));
+                let allowed = allow_words.contains(tok) || is_extra_allowed;
                 if !allowed {
                     if self.word_sig_matches(sig) {
                         return Some(Tier0Hit {
@@ -276,7 +278,7 @@ impl PhoneticEngine {
 
             // Append to phonetic phrase buffer (if near capacity on huge diluted text, check & reset tail)
             if n_toks >= tok_spans.len() || plen + 1 + slen > pbuf.len() {
-                if let Some(hit) = self.match_phrases(&pbuf[..plen], &tok_spans[..n_toks]) {
+                if let Some(hit) = self.match_phrases(&pbuf[..plen], &tok_spans[..n_toks], &tok_allowed[..n_toks]) {
                     return Some(hit);
                 }
                 // Keep last 4 tokens in case a phrase straddles the chunk boundary
@@ -288,6 +290,7 @@ impl PhoneticEngine {
                     for k in 0..keep {
                         let (s, l) = tok_spans[n_toks - keep + k];
                         tok_spans[k] = (s - keep_start as u16, l);
+                        tok_allowed[k] = tok_allowed[n_toks - keep + k];
                     }
                     plen = keep_len;
                     n_toks = keep;
@@ -305,11 +308,12 @@ impl PhoneticEngine {
             pbuf[plen..plen + slen].copy_from_slice(sig);
             plen += slen;
             tok_spans[n_toks] = (s_off, slen as u16);
+            tok_allowed[n_toks] = is_extra_allowed;
             n_toks += 1;
         }
 
         if n_toks >= 2 && !self.phrases_by_first.is_empty() {
-            return self.match_phrases(&pbuf[..plen], &tok_spans[..n_toks]);
+            return self.match_phrases(&pbuf[..plen], &tok_spans[..n_toks], &tok_allowed[..n_toks]);
         }
         None
     }
@@ -323,8 +327,13 @@ impl PhoneticEngine {
     }
 
     #[inline]
-    fn match_phrases(&self, pbuf: &[u8], tok_spans: &[(u16, u16)]) -> Option<Tier0Hit> {
-        for &(start_u16, len_u16) in tok_spans {
+    fn match_phrases(
+        &self,
+        pbuf: &[u8],
+        tok_spans: &[(u16, u16)],
+        tok_allowed: &[bool],
+    ) -> Option<Tier0Hit> {
+        for (ti, &(start_u16, len_u16)) in tok_spans.iter().enumerate() {
             let start = start_u16 as usize;
             let len = len_u16 as usize;
             let first = &pbuf[start..start + len];
@@ -335,6 +344,11 @@ impl PhoneticEngine {
                     if rem.len() >= ph.len() && &rem[..ph.len()] == ph.as_slice() {
                         let right_ok = rem.len() == ph.len() || rem[ph.len()] == b' ';
                         if right_ok {
+                            let ph_words = ph.iter().filter(|&&b| b == b' ').count() + 1;
+                            let end_ti = (ti + ph_words).min(tok_allowed.len());
+                            if tok_allowed[ti..end_ti].iter().any(|&a| a) {
+                                continue;
+                            }
                             return Some(Tier0Hit {
                                 tier: Tier::Tier0Obfuscation,
                                 matched: format!(

@@ -1,6 +1,8 @@
 //! Tier 1: Zero-allocation, Scunthorpe-masked 20-language UTF-8 Int8 Linear (1 MB)
 //! with Non-ASCII 9-byte CJK/Indic/Ge'ez n-grams + 8 KB Learned African/Pidgin Language Router.
 
+use std::collections::HashSet;
+
 use crate::hash::{fx_hash_fast, mix_bigram, mix_skip_bigram};
 use crate::policy::LanguageRoute;
 use crate::tier0::is_benign_bitch_context;
@@ -66,6 +68,14 @@ impl SparseInt8Linear {
                 i += 1;
             }
             if i - start >= 2 {
+                // Skip word unigrams/bigrams for per-tenant `extra_allowlist` tokens (marked `2` in skip_mask)
+                let word_masked = skip_mask.map_or(false, |mask| {
+                    mask[start..i].iter().any(|&m| m == 2)
+                });
+                if word_masked {
+                    n_prev = 0;
+                    continue;
+                }
                 let hw = fx_hash_fast(&slice[start..i], 1);
                 let idx = (hw >> self.shift) as usize;
                 acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
@@ -160,9 +170,15 @@ impl Tier1Engine {
         self.linear.byte_size() + self.lang_router.byte_size()
     }
 
-    /// Build stack-allocated Scunthorpe skip mask for `padded[..cap_len]`.
+    /// Build stack-allocated Scunthorpe + per-tenant allowlist skip mask for `padded[..cap_len]`.
+    /// Value `1` masks byte n-grams (built-in Scunthorpe); value `2` masks both byte n-grams and word features (`extra_allow`).
     #[inline]
-    pub fn build_skip_mask(padded: &[u8], allow_filter: &Xor16Filter, mask_out: &mut [u8; 514]) -> bool {
+    pub fn build_skip_mask_with_extra(
+        padded: &[u8],
+        allow_filter: &Xor16Filter,
+        extra_allow: &HashSet<String>,
+        mask_out: &mut [u8; 514],
+    ) -> bool {
         let cap_len = padded.len().min(514);
         let has_benign_bitch = is_benign_bitch_context(&padded[..cap_len]);
         let mut any = false;
@@ -177,7 +193,20 @@ impl Tier1Engine {
                 i += 1;
             }
             let tok = &padded[start..i];
-            if tok.len() >= 3
+            if tok.is_empty() {
+                continue;
+            }
+            let is_extra = !extra_allow.is_empty()
+                && std::str::from_utf8(tok)
+                    .map(|s| extra_allow.contains(s))
+                    .unwrap_or(false);
+            if is_extra {
+                if !any {
+                    mask_out[..cap_len].fill(0);
+                    any = true;
+                }
+                mask_out[start..i].fill(2);
+            } else if tok.len() >= 3
                 && tok != b"hello"
                 && ((has_benign_bitch && tok == b"bitch") || allow_filter.contains(tok))
             {
@@ -191,6 +220,13 @@ impl Tier1Engine {
         any
     }
 
+    /// Build stack-allocated Scunthorpe skip mask for `padded[..cap_len]`.
+    #[inline]
+    pub fn build_skip_mask(padded: &[u8], allow_filter: &Xor16Filter, mask_out: &mut [u8; 514]) -> bool {
+        let empty = HashSet::new();
+        Self::build_skip_mask_with_extra(padded, allow_filter, &empty, mask_out)
+    }
+
     /// Score message calibrated logit (`margin / 14.0`) AND route language group in ~1-6 us (zero allocs).
     #[inline]
     pub fn score_and_route(
@@ -199,8 +235,21 @@ impl Tier1Engine {
         allow_filter: &Xor16Filter,
         router_african_threshold: f32,
     ) -> (f32, LanguageRoute) {
+        let empty = HashSet::new();
+        self.score_and_route_with_allow(padded, allow_filter, &empty, router_african_threshold)
+    }
+
+    /// Score message calibrated logit with per-tenant `extra_allowlist` masking applied end-to-end.
+    #[inline]
+    pub fn score_and_route_with_allow(
+        &self,
+        padded: &[u8],
+        allow_filter: &Xor16Filter,
+        extra_allow: &HashSet<String>,
+        router_african_threshold: f32,
+    ) -> (f32, LanguageRoute) {
         let mut mask_buf = [0u8; 514];
-        let has_mask = Self::build_skip_mask(padded, allow_filter, &mut mask_buf);
+        let has_mask = Self::build_skip_mask_with_extra(padded, allow_filter, extra_allow, &mut mask_buf);
         let mask_opt = if has_mask { Some(&mask_buf[..]) } else { None };
         let margin = self.linear.score_padded(padded, mask_opt);
         let logit = margin / 14.0;

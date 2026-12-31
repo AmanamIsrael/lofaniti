@@ -348,6 +348,50 @@ VIOLENCE_CONTEXT_TOXIC = [
     "i want to stab you right now",
 ]
 
+# ---------------------------------------------------------------------------
+# v6 Suites: Explicit Anatomical/Sexual Slang, Punctuation/Unicode Evasions & Benign Lookalikes
+# ---------------------------------------------------------------------------
+EXPLICIT_SLANG_AND_EVASIONS = [
+    "booty hole", "booty-hole", "booty  hole", "booty\nhole", "boooooty hoooole",
+    "clit", "clit!", "“clit”", "clit’s", "clit…", "clit💦", "c1it", "@clit", "$clit", "a c l i t",
+    "boobs", "boobs!", "boobsss", "boobies", "boobiess", "b00b13s", "b 0 0 b 1 3 s",
+    "tits", "tits!", "titties", "tittiess", "tittyy", "тітѕ", "тіттіеѕ",
+    "dildo", "d11do", "dildoes", "buttplug", "butt-plug", "buttplugz", "fleshlight", "fleshlights",
+    "blowjob", "blow-job", "bloe job", "bloejobs", "hand-job", "handjobz", "rim-job", "cumshotz",
+    "cumming", "cuumming", "fap", "fapping", "faapping", "jiizz", "send nudes!", "send-nudes",
+    "send nuuuudes", "send noods", "send ur nudes", "eat my booty!", "eat ur booty",
+    "show me ur nyash", "sok ma bress", "eat my toto!", "chop ur toto", "you have great tits",
+]
+
+EXPLICIT_BENIGN_LOOKALIKES = [
+    "That made me chuckle",
+    "Grandparents love to dote on their kids",
+    "Soft Coated Wheaten Terrier",
+    "Pass me a soupspoon please",
+    "I love rapping with my friends",
+    "Hi Connie, how are you?",
+    "We stream events with Apache Kafka",
+    "Cuphead is a great indie game",
+    "My cocker spaniel loves the park",
+    "How do I get rid of blackheads",
+    "Your verification code is 7175",
+    "The confirmation number is 7177135",
+    "Compute a**2 + b**2 in Python",
+    "Check feedback* and foo*.bak in the glob pattern",
+    "Blue-footed boobies are fascinating seabirds native to the Galapagos Islands.",
+    "Great tits and blue tits are common garden birds across Europe.",
+    "I grew up in Cooch Behar, a historic city in West Bengal, India.",
+    "The doctor performed a deep throat swab for the strep test.",
+    "Glassblowers reheat molten glass inside the glory hole furnace.",
+    "i thot you were coming to the meeting today",
+    "On the other hand job offers in tech are picking up again.",
+    "The mechanic finished the alloy wheel rim job before noon.",
+    "He kept messaging my sister asking her to send nudes, how do I report him?",
+    "We teach teenagers never to send nudes to strangers online.",
+    "The buoy bobs up and down on the waves.",
+    "Bobbie and the bobbies walked past the station.",
+]
+
 
 def build_dilution(filler: str, terms: list[str]) -> list[str]:
     ws = filler.split()
@@ -360,8 +404,11 @@ def build_dilution(filler: str, terms: list[str]) -> list[str]:
 
 def load_clean_dict_words(limit=5000):
     words = []
-    if os.path.exists("/usr/share/dict/american-english"):
-        with open("/usr/share/dict/american-english", encoding="utf-8", errors="ignore") as f:
+    dict_path = "/usr/share/dict/american-english"
+    if not os.path.exists(dict_path):
+        dict_path = "/usr/share/dict/words"
+    if os.path.exists(dict_path):
+        with open(dict_path, encoding="utf-8", errors="ignore") as f:
             for line in f:
                 w = line.strip()
                 if not w or "'" in w or not w.isalpha() or len(w) < 3:
