@@ -51,6 +51,14 @@ PCM_CURATED = {
         "werey person", "werey pikin", "olori buruku", "oloriburuku",
         "ori e buru", "ode buruku", "akpa", "ewu hausa", "ewu igbo",
         "suck my dick", "suck my prick", "chop my prick", "lick my toto",
+        "chop your toto", "chop ur toto", "chop my toto",
+        "eat my toto", "eat your toto", "eat ur toto", "lick your toto", "lick ur toto",
+        "suck my bress", "suck your bress", "suck ur bress",
+        "press your bress", "squeeze your bress",
+        "show me your bress", "show me ur bress",
+        "show me your nyash", "show me ur nyash", "sho me your nyash", "sho me ur nyash",
+        "show me your toto", "show me ur toto",
+        "show me your yansh", "show me ur yansh",
         "bitch ass", "stupid bitch", "useless bitch", "dumbass", "asshole",
     ],
     "moderate": [
@@ -124,7 +132,65 @@ SCUNTHORPE_BASE = {
     "compute", "dispute", "repute", "amputate", "imputation", "reputation",
     "bite", "bites", "biting", "con", "cons", "pros", "icon", "bacon", "falcon",
     "am", "is", "are", "put", "dick", "negro", "fahrt", "kok",
+    # Collapsed-form, phonetic, and Token-Max benign word guards (audited against 235k EN dict)
+    "bobs", "bobbie", "bobbies", "connie", "rapping", "rappist",
+    "chuckle", "chuckles", "chuckled", "chuckling",
+    "camshot", "camshots", "comsheet", "comsheets",
+    "kafka", "cuphead", "cocker", "blackhead", "blackheads", "blockhead", "dicker",
+    "homunculus", "chigger", "jiggers", "dastard", "dastardize",
+    "cockboat", "cockshot", "cocksurety", "cocksuredom", "duckboat",
+    "goatsucker", "mudsucker", "kakapo", "knobble", "nuncio",
+    "asahel", "dambose", "diambic", "diiambus", "dionysiac", "oilyish",
 }
+
+# Curated explicit anatomical & sexual slang words/phrases (kept in sync with dictionaries/en.json!)
+EN_CURATED_EXPLICIT_SLANG = [
+    "ball sack", "ballbag", "ballsack", "ballsacks",
+    "bellend", "bellends",
+    "blo job", "bloe job", "blow job", "blow jobs", "blowjob", "blowjobs",
+    "boob job", "boobees", "boobie", "boobies", "boobjob", "boobjobs", "boobs", "bewbs",
+    "boody hole", "boodyhole", "booti hole", "bootihole",
+    "booty hole", "booty holes", "bootyhole", "bootyholes",
+    "bukkake", "bukkakes", "bunghole", "bungholes",
+    "butt hole", "butt holes", "butt plug", "butt plugs", "butthole", "buttholes", "buttplug", "buttplugs",
+    "camel toe", "cameltoe", "chode", "chodes",
+    "clit", "clits", "clitt", "clitty", "klit", "klits",
+    "cockhead", "cooch", "coochie", "coochies",
+    "cum shot", "cum shots", "cummed", "cumming", "cums", "cumshot", "cumshots",
+    "deep throat", "deepthroat", "dickwad",
+    "dildo", "dildoe", "dildoes", "dildos",
+    "doggy style", "doggystyle",
+    "eat dat booty", "eat her booty", "eat his booty", "eat ma booty",
+    "eat my boodi", "eat my boody", "eat my booty", "eat ur booty", "eat your booty",
+    "lick my booty", "lick ur booty", "lick your booty", "suck my booty",
+    "fap", "fapped", "fapping", "faps", "felch", "felching",
+    "finga her", "finga him", "finga u", "finga you", "finger u",
+    "fleshlight", "fleshlights",
+    "foot job", "foot jobs", "footjob", "footjobs",
+    "gang bang", "gangbang", "gangbangs",
+    "glory hole", "glory holes", "gloryhole", "gloryholes",
+    "hand job", "hand jobs", "handjob", "handjobs",
+    "hoebag", "hoebags",
+    "jack off", "jackoff", "jackoffs", "jacking off",
+    "jerk off", "jerkoff", "jerkoffs", "jerking off",
+    "beat your meat", "wank off", "whack off",
+    "jizz", "jizzed", "jizzing",
+    "lick my clit", "suck my clit",
+    "milf", "milfs", "nut sack", "nutsack", "nutsacks",
+    "poontang", "punani", "punanis", "pussies",
+    "queef", "queefed", "queefing", "queefs",
+    "rim job", "rim jobs", "rimjob", "rimjobs",
+    "schlong", "schlongs",
+    "dm me nudes", "send me a nude", "send me noods", "send me nudes", "send me nudz",
+    "send noods", "send nudes", "send nudz", "send some nudes", "send ur nudes", "send your nudes",
+    "show me your boobies", "show me your boobs", "show me your tits", "show me your titties",
+    "skank", "skanks", "skanky", "smegma",
+    "suck my boobies", "suck my boobs", "suck my titties",
+    "thot", "thots", "thotting",
+    "tit job", "titees", "titjob", "titjobs", "tits", "tittie", "titties", "titty", "tittyfuck",
+    "vajayjay", "vajayjays",
+    "wank", "wanked", "wanking", "wanks",
+]
 
 # Core unambiguous English severe profanity stems (safe for substring matching inside long compounds like 'unfuckingbelievable')
 EN_SEVERE_SUBSTR_STEMS = [
@@ -185,8 +251,11 @@ def load_clean_corpus_token_stats():
             toxic_tok.update(toks)
 
     en_dict = set()
-    if os.path.exists("/usr/share/dict/american-english"):
-        with open("/usr/share/dict/american-english", encoding="utf-8", errors="ignore") as f:
+    dict_path = "/usr/share/dict/american-english"
+    if not os.path.exists(dict_path):
+        dict_path = "/usr/share/dict/words"
+    if os.path.exists(dict_path):
+        with open(dict_path, encoding="utf-8", errors="ignore") as f:
             for line in f:
                 w = line.strip().lower()
                 if w and w.isalpha() and len(w) >= 2:
@@ -262,11 +331,30 @@ def main():
             if base in ("fuck", "shit", "bitch", "cunt", "whore", "bastard", "wanker"):
                 en_severe.add(base + suf)
 
+    # Add curated explicit anatomical & sexual slang words/phrases
+    en_severe.update(EN_CURATED_EXPLICIT_SLANG)
+
+    # Convert hyphenated single-token severe entries (e.g. `butt-fucker` -> `butt fucker`) so
+    # token-based phrase matching catches both hyphenated and spaced forms, and drop unreachable
+    # punctuation-only patterns already handled by censored-star / spaced matchers.
+    cleaned_en_severe = set()
+    for w in en_severe:
+        if " " not in w and "-" in w:
+            parts = [p for p in w.split("-") if p]
+            if len(parts) >= 2 and all(p.isalnum() for p in parts):
+                cleaned_en_severe.add(" ".join(parts))
+            continue
+        if " " not in w and any(not ch.isalnum() for ch in w):
+            continue
+        cleaned_en_severe.add(w)
+    en_severe = cleaned_en_severe
+
     # Cross-audit EN severe & moderate against clean 20-language corpus!
+    curated_keep = set(EN_CURATED_EXPLICIT_SLANG)
     demoted_en = []
     for bucket_name, bucket in [("severe", en_severe), ("moderate", en_moderate)]:
         for w in list(bucket):
-            if " " in w:
+            if " " in w or w in curated_keep:
                 continue
             c_clean = clean_tok[w]
             c_tox = toxic_tok[w]

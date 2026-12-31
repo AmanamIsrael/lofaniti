@@ -115,7 +115,7 @@ def featurize_fast_csr(texts: list[str], bits: int, use_scunthorpe_mask=True, ma
 
 
 # ---------------------------------------------------------------------------
-# Build 16-bit XOR filter binary (bit-identical to Rust!)
+# Build collision-free 32-bit XOR filter binary (bit-identical to Rust!)
 # ---------------------------------------------------------------------------
 def build_xor16(keys: list[bytes]):
     keys = sorted(set(k for k in keys if k))
@@ -127,7 +127,7 @@ def build_xor16(keys: list[bytes]):
         h0 = np.empty(n, dtype=np.int32)
         h1 = np.empty(n, dtype=np.int32)
         h2 = np.empty(n, dtype=np.int32)
-        fp = np.empty(n, dtype=np.uint16)
+        fp = np.empty(n, dtype=np.uint32)
         counts = np.zeros(size, dtype=np.int32)
         xors = np.zeros(size, dtype=np.int32)
 
@@ -137,7 +137,7 @@ def build_xor16(keys: list[bytes]):
             s1 = seg_len + (((hv >> 21) & 0xFFFFFFFF) % seg_len)
             s2 = 2 * seg_len + (((hv >> 42) & 0xFFFFFFFF) % seg_len)
             h0[i], h1[i], h2[i] = s0, s1, s2
-            fp[i] = ((hv ^ (hv >> 32)) & 0xFFFF) or 1
+            fp[i] = ((hv ^ (hv >> 32)) & 0xFFFFFFFF) or 1
             counts[s0] += 1; xors[s0] ^= i
             counts[s1] += 1; xors[s1] ^= i
             counts[s2] += 1; xors[s2] ^= i
@@ -159,7 +159,7 @@ def build_xor16(keys: list[bytes]):
                     queue.append(slot)
 
         if len(stack) == n:
-            table = np.zeros(size, dtype=np.uint16)
+            table = np.zeros(size, dtype=np.uint32)
             for ki, pos in reversed(stack):
                 val = int(fp[ki])
                 for slot in (h0[ki], h1[ki], h2[ki]):
@@ -169,7 +169,7 @@ def build_xor16(keys: list[bytes]):
             for i in range(n):
                 assert (table[h0[i]] ^ table[h1[i]] ^ table[h2[i]]) == fp[i]
             return seed, seg_len, table
-    raise RuntimeError(f"XOR16 failed for {n} keys")
+    raise RuntimeError(f"XOR32 failed for {n} keys")
 
 
 def save_xor16(path: str, keys: list[bytes]):
@@ -177,7 +177,7 @@ def save_xor16(path: str, keys: list[bytes]):
     with open(path, "wb") as f:
         f.write(struct.pack("<II", seed, seg_len))
         f.write(table.tobytes())
-    print(f"  Exported XOR16 ({len(set(keys)):,} keys) -> {os.path.basename(path)} ({os.path.getsize(path):,} B)")
+    print(f"  Exported XOR32 ({len(set(keys)):,} keys) -> {os.path.basename(path)} ({os.path.getsize(path):,} B)")
 
 
 # ---------------------------------------------------------------------------

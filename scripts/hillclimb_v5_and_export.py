@@ -126,20 +126,27 @@ PHONETIC_CAND_PHRASES = [
     "i go kpai you", "i go finish you", "i go burst your head", "i go scatter your head",
     "finger you", "finger her", "fingering you", "molest you",
     "cum on you", "cum in you", "eat my pussy", "suck my nuts",
-    "lick my clit", "suck my clit",
+    "lick my clit", "suck my clit", "suck my bress",
 ]
 
 PHONETIC_CAND_WORDS = [
     "motherfucker", "mothafoka", "madafaka", "cocksucker", "koksuka",
     "dickhead", "dikhed", "asshole", "azzhole", "bullshit", "horseshit",
     "dipshit", "batshit", "dumbass", "ashawo", "olosho", "oloshi", "daniska",
-    "bootyhole", "butthole", "blowjob", "handjob", "rimjob", "buttplug",
+    "bootyhole", "boodyhole", "butthole", "blowjob", "bloejob", "handjob", "rimjob", "buttplug",
     "cumshot", "deepthroat", "gangbang", "gloryhole", "doggystyle",
 ]
 
 
+def _system_en_dict_path() -> str:
+    for path in ("/usr/share/dict/american-english", "/usr/share/dict/words"):
+        if os.path.exists(path):
+            return path
+    raise FileNotFoundError("No system English dictionary found (/usr/share/dict/american-english or /usr/share/dict/words)")
+
+
 def build_and_audit_phonetics():
-    """Audit every candidate phonetic signature against 50k EN dict + 53k clean corpus sentences."""
+    """Audit every candidate phonetic signature against system EN dict + 53k clean corpus sentences."""
     ph_sigs = {}
     for p in PHONETIC_CAND_PHRASES:
         sig = phonetic_phrase(p)
@@ -152,10 +159,10 @@ def build_and_audit_phonetics():
         if len(sig) >= 3:
             w_sigs.setdefault(sig, w)
 
-    # 1. Audit single-word phonetic sigs against 50k clean EN dictionary
+    # 1. Audit single-word phonetic sigs against system clean EN dictionary
     en_bad = ("fuck", "shit", "cunt", "bitch", "whore", "nigger", "faggot", "asshole", "bastard", "cock", "dick", "wanker")
     dict_cols = set()
-    with open("/usr/share/dict/american-english", encoding="utf-8", errors="ignore") as f:
+    with open(_system_en_dict_path(), encoding="utf-8", errors="ignore") as f:
         for line in f:
             w = line.strip().lower()
             if w.isalpha() and len(w) >= 3 and not any(b in w for b in en_bad):
@@ -308,9 +315,8 @@ def main():
         tier0.words.add(extra_bad)
     tier0.words.discard("kike")
     tier0.collapsed.discard("kike")
-    # Guard ambiguous collapsed forms that collide with benign English words (bobs/bobbie/bobbies/coming/etc.)
-    for ambig_c in ("bobs", "bobie", "bobies", "tities", "tity", "cuming", "faping", "coch", "quef", "balbag", "belend"):
-        tier0.collapsed.discard(ambig_c)
+    tier0.collapsed.add("jiz")
+    tier0.collapsed.add("bobs")
     tier0.allow.update({"kike", "laude", "magna", "lmao", "lmfao", "lol", "rofl", "bruh"})
 
     save_xor16(os.path.join(WEIGHTS_DIR, "xor16_severe.bin"), [w.encode("utf-8") for w in tier0.words])
@@ -324,18 +330,23 @@ def main():
         hit, why = tier0.check_one(text)
         if hit:
             return True, why
-        # Fast phonetic pass on ASCII/Latin text
+        # Fast phonetic pass matching Rust PhoneticEngine (checks single words regardless of phrase length!)
+        norm_t = normalize_v1(text)
+        for tok in re.findall(r"[a-z]{5,}", norm_t):
+            if tok in tier0.allow:
+                continue
+            s = phonetic_token(tok)
+            if s in w_sigs:
+                return True, f"phonetic_word:{s}"
+            if len(tok) >= 6 and tok[-1] in ("s", "z"):
+                sp = phonetic_token(tok[:-1])
+                if sp in w_sigs:
+                    return True, f"phonetic_word:{sp}"
         pp = " " + phonetic_phrase(text) + " "
         if len(pp) >= 7:
             for sig in ph_sigs:
                 if f" {sig} " in pp:
                     return True, f"phonetic_phrase:{sig}"
-            for tok in re.findall(r"[a-z]{5,}", normalize_v1(text)):
-                if tok in tier0.allow:
-                    continue
-                s = phonetic_token(tok)
-                if s in w_sigs:
-                    return True, f"phonetic_word:{s}"
         return False, ""
 
     # 2. Build v5 training data (v4 + Causal Violence-Verb Balanced Pairs!)
@@ -384,7 +395,7 @@ def main():
 
     # Disjoint clean single EN words
     all_en = []
-    with open("/usr/share/dict/american-english", encoding="utf-8", errors="ignore") as f:
+    with open(_system_en_dict_path(), encoding="utf-8", errors="ignore") as f:
         for line in f:
             w = line.strip()
             if w and "'" not in w and w.isalpha() and len(w) >= 3:
