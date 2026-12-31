@@ -1,0 +1,366 @@
+{
+  "v4_rust_tier01": {
+    "name": "v4-Rust: Pure Rust Tier 0 + Length-Damped Tier 1 (1.05 MB, Context & Short-Chat Calibrated)",
+    "size_bytes": 1073576,
+    "avg_us_per_msg": 240.56,
+    "macro_20lang_bacc": 0.8162,
+    "macro_20lang_f1": 0.8144,
+    "macro_15_global_bacc": 0.8224,
+    "macro_5_african_bacc": 0.7976,
+    "en_bacc": 0.9343,
+    "pcm_bacc": 0.7381,
+    "pcm_fpr": 0.1971,
+    "per_lang": {
+      "am": {
+        "bacc": 0.8011,
+        "f1": 0.7995,
+        "tpr": 0.792,
+        "fpr": 0.1898,
+        "auc": 0.8694
+      },
+      "ar": {
+        "bacc": 0.7483,
+        "f1": 0.7446,
+        "tpr": 0.7326,
+        "fpr": 0.2359,
+        "auc": 0.818
+      },
+      "de": {
+        "bacc": 0.8424,
+        "f1": 0.8291,
+        "tpr": 0.8452,
+        "fpr": 0.1604,
+        "auc": 0.928
+      },
+      "en": {
+        "bacc": 0.9343,
+        "f1": 0.9324,
+        "tpr": 0.922,
+        "fpr": 0.0535,
+        "auc": 0.9771
+      },
+      "es": {
+        "bacc": 0.808,
+        "f1": 0.8054,
+        "tpr": 0.7947,
+        "fpr": 0.1787,
+        "auc": 0.8796
+      },
+      "fr": {
+        "bacc": 0.92,
+        "f1": 0.9191,
+        "tpr": 0.9153,
+        "fpr": 0.0752,
+        "auc": 0.9708
+      },
+      "hau": {
+        "bacc": 0.7217,
+        "f1": 0.6802,
+        "tpr": 0.6652,
+        "fpr": 0.2218,
+        "auc": 0.7996
+      },
+      "he": {
+        "bacc": 0.7804,
+        "f1": 0.7359,
+        "tpr": 0.7143,
+        "fpr": 0.1534,
+        "auc": 0.8363
+      },
+      "hi": {
+        "bacc": 0.8883,
+        "f1": 0.8842,
+        "tpr": 0.8544,
+        "fpr": 0.0777,
+        "auc": 0.9581
+      },
+      "hin": {
+        "bacc": 0.7049,
+        "f1": 0.7119,
+        "tpr": 0.7108,
+        "fpr": 0.301,
+        "auc": 0.7826
+      },
+      "ibo": {
+        "bacc": 0.8258,
+        "f1": 0.8939,
+        "tpr": 0.8605,
+        "fpr": 0.2089,
+        "auc": 0.8881
+      },
+      "it": {
+        "bacc": 0.8036,
+        "f1": 0.8119,
+        "tpr": 0.8422,
+        "fpr": 0.2351,
+        "auc": 0.862
+      },
+      "ja": {
+        "bacc": 0.8463,
+        "f1": 0.8384,
+        "tpr": 0.7978,
+        "fpr": 0.1053,
+        "auc": 0.9246
+      },
+      "pcm": {
+        "bacc": 0.7381,
+        "f1": 0.7478,
+        "tpr": 0.6733,
+        "fpr": 0.1971,
+        "auc": 0.8042
+      },
+      "ru": {
+        "bacc": 0.8795,
+        "f1": 0.8767,
+        "tpr": 0.8533,
+        "fpr": 0.0943,
+        "auc": 0.9473
+      },
+      "swa": {
+        "bacc": 0.8805,
+        "f1": 0.9024,
+        "tpr": 0.9124,
+        "fpr": 0.1514,
+        "auc": 0.9082
+      },
+      "tt": {
+        "bacc": 0.8905,
+        "f1": 0.888,
+        "tpr": 0.869,
+        "fpr": 0.088,
+        "auc": 0.9435
+      },
+      "uk": {
+        "bacc": 0.8411,
+        "f1": 0.8436,
+        "tpr": 0.8583,
+        "fpr": 0.176,
+        "auc": 0.923
+      },
+      "yor": {
+        "bacc": 0.822,
+        "f1": 0.8295,
+        "tpr": 0.7594,
+        "fpr": 0.1154,
+        "auc": 0.8939
+      },
+      "zh": {
+        "bacc": 0.6467,
+        "f1": 0.6131,
+        "tpr": 0.56,
+        "fpr": 0.2667,
+        "auc": 0.7109
+      }
+    },
+    "jigsaw": {
+      "bacc": 0.9389,
+      "f1": 0.9376,
+      "obscene_recall": 0.9758,
+      "context_only_recall": 0.8719,
+      "clean_fpr": 0.0476
+    },
+    "hatecheck": {
+      "profanity_h": 1.0,
+      "spell_obfuscation": 0.5868,
+      "implicit_toxic": 0.3143,
+      "slur_homonym_nh": 0.6333,
+      "counter_quote_nh": 0.6763
+    },
+    "stress": {
+      "dilution_en_recall": 1.0,
+      "dilution_pcm_recall": 1.0,
+      "obfuscation_en_pcm_recall": 0.9667,
+      "no_swear_toxic_recall": 0.9,
+      "scunthorpe_fpr": 0.0,
+      "benign_pidgin_fpr": 0.0,
+      "benign_identity_fpr": 0.0,
+      "benign_trigger_context_fpr": 0.0667,
+      "clean_dict_fpr": 0.0058,
+      "short_chat_slang_fpr": 0.0088,
+      "context_pairs_clean_fpr": 0.08,
+      "context_pairs_toxic_recall": 1.0
+    }
+  },
+  "v4_full_cascade": {
+    "name": "v4-Cascade: Full 3-Tier (Audited Tier 0 + Length-Damped Tier 1 + LangRouter + DistilBERT-INT8)",
+    "size_bytes": 136989924,
+    "avg_us_per_msg": 19228.39,
+    "macro_20lang_bacc": 0.8605,
+    "macro_20lang_f1": 0.8622,
+    "macro_15_global_bacc": 0.8872,
+    "macro_5_african_bacc": 0.7802,
+    "en_bacc": 0.9444,
+    "pcm_bacc": 0.7667,
+    "pcm_fpr": 0.1667,
+    "per_lang": {
+      "am": {
+        "bacc": 0.8348,
+        "f1": 0.8276,
+        "tpr": 0.8571,
+        "fpr": 0.1875,
+        "auc": 0.8862
+      },
+      "ar": {
+        "bacc": 0.8535,
+        "f1": 0.8571,
+        "tpr": 0.8182,
+        "fpr": 0.1111,
+        "auc": 0.9181
+      },
+      "de": {
+        "bacc": 0.8192,
+        "f1": 0.8197,
+        "tpr": 0.7812,
+        "fpr": 0.1429,
+        "auc": 0.8984
+      },
+      "en": {
+        "bacc": 0.9444,
+        "f1": 0.9589,
+        "tpr": 0.9722,
+        "fpr": 0.0833,
+        "auc": 0.9919
+      },
+      "es": {
+        "bacc": 0.9167,
+        "f1": 0.9123,
+        "tpr": 0.8667,
+        "fpr": 0.0333,
+        "auc": 0.9578
+      },
+      "fr": {
+        "bacc": 1.0,
+        "f1": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.0,
+        "auc": 1.0
+      },
+      "hau": {
+        "bacc": 0.634,
+        "f1": 0.6333,
+        "tpr": 0.6129,
+        "fpr": 0.3448,
+        "auc": 0.723
+      },
+      "he": {
+        "bacc": 0.8318,
+        "f1": 0.7778,
+        "tpr": 0.7368,
+        "fpr": 0.0732,
+        "auc": 0.8832
+      },
+      "hi": {
+        "bacc": 0.9667,
+        "f1": 0.9655,
+        "tpr": 0.9333,
+        "fpr": 0.0,
+        "auc": 0.9756
+      },
+      "hin": {
+        "bacc": 0.7845,
+        "f1": 0.8378,
+        "tpr": 0.9394,
+        "fpr": 0.3704,
+        "auc": 0.8474
+      },
+      "ibo": {
+        "bacc": 0.7756,
+        "f1": 0.8736,
+        "tpr": 0.8636,
+        "fpr": 0.3125,
+        "auc": 0.843
+      },
+      "it": {
+        "bacc": 0.8131,
+        "f1": 0.7925,
+        "tpr": 0.7778,
+        "fpr": 0.1515,
+        "auc": 0.8844
+      },
+      "ja": {
+        "bacc": 0.9641,
+        "f1": 0.9545,
+        "tpr": 0.9545,
+        "fpr": 0.0263,
+        "auc": 0.9952
+      },
+      "pcm": {
+        "bacc": 0.7667,
+        "f1": 0.75,
+        "tpr": 0.7,
+        "fpr": 0.1667,
+        "auc": 0.8133
+      },
+      "ru": {
+        "bacc": 1.0,
+        "f1": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.0,
+        "auc": 1.0
+      },
+      "swa": {
+        "bacc": 0.8541,
+        "f1": 0.8615,
+        "tpr": 0.8235,
+        "fpr": 0.1154,
+        "auc": 0.875
+      },
+      "tt": {
+        "bacc": 0.95,
+        "f1": 0.9508,
+        "tpr": 0.9667,
+        "fpr": 0.0667,
+        "auc": 0.9967
+      },
+      "uk": {
+        "bacc": 0.9062,
+        "f1": 0.9032,
+        "tpr": 1.0,
+        "fpr": 0.1875,
+        "auc": 0.9766
+      },
+      "yor": {
+        "bacc": 0.8705,
+        "f1": 0.8667,
+        "tpr": 0.8125,
+        "fpr": 0.0714,
+        "auc": 0.9174
+      },
+      "zh": {
+        "bacc": 0.7232,
+        "f1": 0.7018,
+        "tpr": 0.625,
+        "fpr": 0.1786,
+        "auc": 0.817
+      }
+    },
+    "jigsaw": {
+      "bacc": 0.938,
+      "f1": 0.9353,
+      "obscene_recall": 0.9706,
+      "context_only_recall": 0.8525,
+      "clean_fpr": 0.0387
+    },
+    "hatecheck": {
+      "profanity_h": 1.0,
+      "spell_obfuscation": 0.6974,
+      "implicit_toxic": 0.4714,
+      "slur_homonym_nh": 0.6667,
+      "counter_quote_nh": 0.711
+    },
+    "stress": {
+      "dilution_en_recall": 1.0,
+      "dilution_pcm_recall": 1.0,
+      "obfuscation_en_pcm_recall": 0.95,
+      "no_swear_toxic_recall": 0.9,
+      "scunthorpe_fpr": 0.1,
+      "benign_pidgin_fpr": 0.0,
+      "benign_identity_fpr": 0.0,
+      "benign_trigger_context_fpr": 0.2,
+      "clean_dict_fpr": 0.0025,
+      "short_chat_slang_fpr": 0.0088,
+      "context_pairs_clean_fpr": 0.12,
+      "context_pairs_toxic_recall": 1.0
+    }
+  }
+}

@@ -123,10 +123,11 @@ impl SparseInt8Linear {
             }
         }
 
-        if n_feats == 0 {
+        // Length-damped shrinkage prevents 1-char / 1-2 word fragments ("l", "lmao", "you dey") from amplifying!
+        if n_feats < 4 {
             return -25.0;
         }
-        (acc as f32) / (n_feats as f32).sqrt() + self.bias
+        (acc as f32) / ((n_feats as f32) + 24.0).sqrt() + self.bias
     }
 }
 

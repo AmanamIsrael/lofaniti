@@ -32,18 +32,22 @@ PCM_CURATED = {
     "severe": [
         # Explicit Nigerian Pidgin / code-switched sexual profanity, slurs & severe curses
         "ashawo", "ashawos", "olosho", "oloshos", "oloshi", "oloshis",
-        "toto", "nyash", "yansh", "blockus", "blokos", "okponu", "okpono",
-        "anumanu", "efulefu", "atenuje", "dan iska", "daniska", "shege",
+        "blockus", "blokos", "okponu", "okpono",
+        "anumanu", "efulefu", "atenuje", "dan iska", "daniska",
         "thunder fire you", "thunder fire your", "thunder fire ur",
         "thunder fire your papa", "thunder fire your mama", "thunder fire ur papa",
         "thunder fire ur mama", "god punish you", "god punish your", "god punish ur",
         "ogun kill you", "amadioha strike you", "sango kill you",
-        "your papa", "ur papa", "your mama", "ur mama", "ya papa", "ya mama",
-        "your fada", "ur fada", "your moda", "ur moda",
+        # Context-predicated Pidgin family & pronoun insults (bare "your mama"/"your papa"/"you dey" are NOT severe!)
+        "your mama dey mad", "your papa dey mad", "ur mama dey mad", "ur papa dey mad",
+        "your mama dey craze", "your papa dey craze", "ur mama dey craze", "ur papa dey craze",
+        "your mama na fool", "your papa na fool", "your mama na ashawo", "your mama na oloshi",
+        "your papa na bastard", "your papa na thief", "fuck your mama", "fuck your papa",
+        "you dey mad", "you dey craze", "u dey mad", "u dey craze",
         "fuck you", "fuck off", "motherfucker", "motherfucking", "son of a bitch",
         "go and die", "go die", "kill yourself", "kys",
         "bastard", "bastards", "useless idiot", "stupid idiot", "foolish idiot",
-        "big fool", "senseless fool", "useless fool", "mad person", "mad man",
+        "big fool", "stupid fool", "senseless fool", "useless fool",
         "werey person", "werey pikin", "olori buruku", "oloriburuku",
         "ori e buru", "ode buruku", "akpa", "ewu hausa", "ewu igbo",
         "suck my dick", "suck my prick", "chop my prick", "lick my toto",
@@ -61,8 +65,10 @@ PCM_CURATED = {
         "waka", "gerrout", "comot body", "shut up", "shatap",
     ],
     "context_gated": [
-        # Words that are often friendly banter, polysemous, or benign in Pidgin chat!
-        "mumu", "ode", "yeye", "werey", "were", "nyash", "yansh", "craze", "kolo",
+        # Words/phrases that are frequently literal, benign, or friendly banter in Pidgin chat!
+        "your mama", "ur mama", "ya mama", "your papa", "ur papa", "ya papa",
+        "your fada", "ur fada", "your moda", "ur moda", "mad man", "mad person",
+        "mumu", "ode", "yeye", "werey", "were", "nyash", "yansh", "toto", "craze", "kolo",
         "waka", "ole", "goat", "maga", "mugu", "olodo", "bress", "prick",
         "agbero", "kpai", "shege", "rubbish", "nonsense", "stupid", "foolish",
         "useless", "thief", "419", "shut up", "gerrout", "mad", "crazy",
@@ -139,6 +145,27 @@ EN_FORCE_CONTEXT_GATED = {
     "orgasm", "erection", "masturbate", "abortion", "aborto", "god", "jesus",
     "christ", "omg", "wtf", "lmfao", "lmao", "badass", "kickass", "smartass",
     "69", "420", "xxx", "s&m", "bdsm", "fetish", "kinky", "nude", "naked",
+    # Shock/news/literal multi-word phrases that cause false positives in normal chat
+    "barely legal", "mr hands", "mr. hands", "lemon party", "blue waffle",
+    "zippo cat", "tub girl", "date rape", "kike",
+}
+
+# Audited multilingual LDNOOBW false-positive phrases (literal benign meanings!)
+MULTILINGUAL_FORCE_CONTEXT = {
+    "frango assado",  # PT: roast chicken!
+    "homem gay",      # PT: gay man!
+    "какая разница",  # RU: what's the difference!
+    "на фиг",         # RU: mild ("what the heck")
+    "gras maaien",    # NL: mowing the lawn!
+    "nave scuola",    # IT: training ship!
+    "porca miseria",  # IT: mild ("oh no")
+    "zio cantante",   # IT: mild minced oath
+    "sätta på",       # SV: turn on / put on!
+    "tía buena",      # ES: attractive woman (not severe)
+    "alfred nussi",   # FI: proper name pun
+    "g スポット",      # JA: anatomical term
+    "s & m",          # JA/EN
+    "s ＆ m",
 }
 
 
@@ -302,9 +329,11 @@ def main():
             c_clean = clean_tok[w] if " " not in w else 0
             c_tox = toxic_tok[w] if " " not in w else 0
 
-            # Demote cross-lingual collisions!
+            # Demote cross-lingual collisions & literal benign phrases!
             is_collision = False
-            if is_ascii and (len(w) <= 3 or w in safe_en_check):
+            if w in MULTILINGUAL_FORCE_CONTEXT:
+                is_collision = True
+            elif is_ascii and (len(w) <= 3 or w in safe_en_check):
                 is_collision = True
             elif c_clean >= 3 and (c_tox / max(c_clean + c_tox, 1)) < 0.70:
                 is_collision = True

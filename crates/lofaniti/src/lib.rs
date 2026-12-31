@@ -368,6 +368,51 @@ mod tests {
     }
 
     #[test]
+    fn test_short_chat_slang_and_context_pairs() {
+        let m = mod_default();
+        // Short typing prefixes, internet slang, neutral Pidgin grammar & family phrases must be ALLOW!
+        for clean in [
+            "a",
+            "l",
+            "lm",
+            "lmao",
+            "lol",
+            "you",
+            "you dey",
+            "you are",
+            "you will",
+            "you should",
+            "your mama",
+            "your mama dey talk",
+            "your mama dey call you",
+            "greet your papa for me abeg",
+            "that guy na mad man for Rust programming",
+            "какая разница между этими версиями?",
+            "Eu comi frango assado com arroz no almoço.",
+            "Ele é um homem gay muito talentoso.",
+            "Ik ga vanmiddag het gras maaien.",
+        ] {
+            let v = m.check(clean);
+            assert!(!v.is_profane, "unexpected short/context FP for {:?}: {:?}", clean, v);
+        }
+
+        // Same roots WITH actual insults / curses must BLOCK!
+        for toxic in [
+            "your mama dey mad",
+            "your mama na fool",
+            "your papa na bastard",
+            "thunder fire your mama",
+            "you dey mad",
+            "you dey craze, useless idiot",
+            "fuck your mama",
+            "lmao you are pathetic human garbage",
+        ] {
+            let v = m.check(toxic);
+            assert!(v.is_profane, "expected context toxic for {:?}: {:?}", toxic, v);
+        }
+    }
+
+    #[test]
     fn test_send_sync_thread_safety() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Moderator>();
