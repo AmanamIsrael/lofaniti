@@ -9,6 +9,21 @@
 - **Built for real chat evasion & false positives:** Handles leetspeak, Cyrillic/Greek homoglyphs, zero-width chars, repeat stretching, spaced letters, buried swears in long messages (**100% dilution recall**), Scunthorpe traps (**3.3% FPR**), and everyday Nigerian Pidgin / identity mentions (**0.0% FPR**).
 - **Optional Tier 2 ONNX cascade (`--features onnx`):** Escalates only the uncertain global-language margin to INT8 `DistilBERT-Multilingual`, routed by an 8 KB language-group detector (`98%` accuracy) so African languages and Pidgin never degrade.
 
+## Live Examples (Pure Rust Tier 0+1, Zero ONNX)
+
+| Language | Input | Action | Score | Tier |
+|---|---|---|---:|---|
+| **Nigerian Pidgin (`pcm`)** | `How far my guy, no wahala, I dey go Lekki chop jollof.` | `allow` | `0.20` | `tier1_multilingual` |
+| **Nigerian Pidgin (`pcm`)** | `thunder fire your papa, you be useless ashawo` | `block` | `0.99` | `tier0_phrase` |
+| **English (`en`)** *(Scunthorpe)* | `The assistant ordered a shrimp cocktail in Scunthorpe.` | `allow` | `0.09` | `tier1_multilingual` |
+| **English (`en`)** *(Cyrillic `с` + leet)* | `you are a fuсking sh1t head` | `block` | `0.99` | `tier0_word` |
+| **Arabic (`ar`, RTL)** | `مرحبا كيف حالك اليوم يا صديقي` | `allow` | `0.19` | `tier1_multilingual` |
+| **Arabic (`ar`, RTL)** | `اخرس يا غبي يا كلب` | `block` | `0.93` | `tier1_multilingual` |
+| **Japanese (`ja`, no spaces)** | `おはようございます、今日の会議は10時からです。` | `allow` | `0.28` | `tier1_multilingual` |
+| **Japanese (`ja`, no spaces)** | `死ねクソ野郎、消えろゴミ` | `block` | `0.94` | `tier1_multilingual` |
+| **Russian (`ru`, Cyrillic)** | `Доброе утро! Как прошли твои выходные?` | `allow` | `0.16` | `tier1_multilingual` |
+| **Russian (`ru`, Cyrillic)** | `Ты полный идиот и пошёл нахуй` | `block` | `1.00` | `tier1_multilingual` |
+
 ## Architecture
 
 | Tier | Footprint | Typical Latency | Role |
