@@ -16,6 +16,7 @@
 
 pub mod hash;
 pub mod normalize;
+pub mod phonetic;
 pub mod policy;
 pub mod tier0;
 pub mod tier1;
@@ -39,6 +40,8 @@ mod embedded {
     pub const TOKENMAX_4K: &[u8] = include_bytes!("../../../weights/tokenmax_4k.bin");
     pub const PHRASES_SEVERE: &str = include_str!("../../../weights/phrases_severe.txt");
     pub const STEMS_SEVERE: &str = include_str!("../../../weights/stems_severe.txt");
+    pub const PHONETIC_PHRASES: &str = include_str!("../../../weights/phonetic_phrases.txt");
+    pub const PHONETIC_WORDS: &str = include_str!("../../../weights/phonetic_words.txt");
     pub const TIER1_1M: &[u8] = include_bytes!("../../../weights/tier1_20lang_1m.bin");
     pub const LANG_ROUTER_8K: &[u8] = include_bytes!("../../../weights/lang_router_8k.bin");
 }
@@ -68,6 +71,8 @@ impl Moderator {
             embedded::TOKENMAX_4K,
             embedded::PHRASES_SEVERE,
             embedded::STEMS_SEVERE,
+            embedded::PHONETIC_PHRASES,
+            embedded::PHONETIC_WORDS,
         )?;
         let tier1 = Tier1Engine::from_blobs(embedded::TIER1_1M, embedded::LANG_ROUTER_8K)?;
         Ok(Self {
@@ -90,6 +95,8 @@ impl Moderator {
                 .map_err(|e| format!("failed to read {:?}: {e}", d.join(name)))
         };
 
+        let phonetic_phrases = read_s("phonetic_phrases.txt").unwrap_or_default();
+        let phonetic_words = read_s("phonetic_words.txt").unwrap_or_default();
         let tier0 = Tier0Engine::from_blobs(
             &read_b("xor16_severe.bin")?,
             &read_b("xor16_collapsed.bin")?,
@@ -97,6 +104,8 @@ impl Moderator {
             &read_b("tokenmax_4k.bin")?,
             &read_s("phrases_severe.txt")?,
             &read_s("stems_severe.txt")?,
+            &phonetic_phrases,
+            &phonetic_words,
         )?;
         let tier1 = Tier1Engine::from_blobs(
             &read_b("tier1_20lang_1m.bin")?,
@@ -364,6 +373,102 @@ mod tests {
         ] {
             let v = m.check(good);
             assert!(!v.is_profane, "unexpected benign-context FP for {:?}: {:?}", good, v);
+        }
+    }
+
+    #[test]
+    fn test_short_chat_slang_and_context_pairs() {
+        let m = mod_default();
+        // Short typing prefixes, internet slang, neutral Pidgin grammar & family phrases must be ALLOW!
+        for clean in [
+            "a",
+            "l",
+            "lm",
+            "lmao",
+            "lol",
+            "you",
+            "you dey",
+            "you are",
+            "you will",
+            "you should",
+            "your mama",
+            "your mama dey talk",
+            "your mama dey call you",
+            "greet your papa for me abeg",
+            "that guy na mad man for Rust programming",
+            "какая разница между этими версиями?",
+            "Eu comi frango assado com arroz no almoço.",
+            "Ele é um homem gay muito talentoso.",
+            "Ik ga vanmiddag het gras maaien.",
+        ] {
+            let v = m.check(clean);
+            assert!(!v.is_profane, "unexpected short/context FP for {:?}: {:?}", clean, v);
+        }
+
+        // Same roots WITH actual insults / curses must BLOCK!
+        for toxic in [
+            "your mama dey mad",
+            "your mama na fool",
+            "your papa na bastard",
+            "thunder fire your mama",
+            "you dey mad",
+            "you dey craze, useless idiot",
+            "fuck your mama",
+            "lmao you are pathetic human garbage",
+        ] {
+            let v = m.check(toxic);
+            assert!(v.is_profane, "expected context toxic for {:?}: {:?}", toxic, v);
+        }
+    }
+
+    #[test]
+    fn test_phonetic_evasions_and_violence_context() {
+        let m = mod_default();
+        for bad in [
+            "sok ma dik",
+            "suk mai dicc",
+            "phuck you",
+            "fok off",
+            "motha foka",
+            "son of a beech",
+            "thunda faya ur papa",
+            "god ponish u",
+            "ashawu",
+            "oloshu",
+            "go kill yourself",
+            "i will kill you tonight",
+            "i go end you",
+            "i go end u",
+            "i go kpai you",
+            "i go finish you",
+            "i go burst your head",
+            "finger you",
+            "finga u",
+            "finger her",
+            "cum in you",
+        ] {
+            let v = m.check(bad);
+            assert!(v.is_profane, "expected phonetic/threat BLOCK for {:?}: {:?}", bad, v);
+        }
+
+        for good in [
+            "kill the server",
+            "kill the chicken",
+            "kill the chken",
+            "kill the lights",
+            "my phone battery died",
+            "shoot me an email",
+            "don't burn the rice",
+            "i go end the call",
+            "at the end of the day",
+            "my finger hurts",
+            "point your finger at the screen",
+            "cross your fingers for me",
+            "finger food at the party",
+            "abeg naa blow me na you god wan use",
+        ] {
+            let v = m.check(good);
+            assert!(!v.is_profane, "unexpected violence-context FP for {:?}: {:?}", good, v);
         }
     }
 

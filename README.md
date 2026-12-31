@@ -6,7 +6,7 @@
 
 - **Nanoseconds to microseconds on CPU:** `322 ns` P50 (English), `566 ns` P50 (Nigerian Pidgin), **451,900+ req/s** on 4 threads — zero heap allocations on the hot path.
 - **Zero runtime dependencies by default:** `1.05 MB` embedded binary weights (Tier 0 + Tier 1), `Send + Sync`, works as a Rust crate, C-ABI `.so`, CLI, or HTTP server.
-- **Built for real chat evasion & false positives:** Handles leetspeak, Cyrillic/Greek homoglyphs, zero-width chars, repeat stretching, spaced letters, buried swears in long messages (**100% dilution recall**), Scunthorpe traps (**3.3% FPR**), and everyday Nigerian Pidgin / identity mentions (**0.0% FPR**).
+- **Built for real chat evasion & context:** Handles leetspeak, Cyrillic/Greek homoglyphs, zero-width chars, repeat stretching, spaced letters, **audited Metaphone-lite phonetic evasions** (`sok ma dik`, `thunda faya ur papa`, `motha foka`), buried swears in long messages (**100% dilution recall**), Scunthorpe traps (**0.0% FPR**), causal verb-object context (`kill the server`/`kill the chken` → `0.0%` clean FPR vs `go kill yourself`/`i will kill you` → `BLOCK`), and everyday Nigerian Pidgin / short chat (**0.0% FPR**).
 - **Optional Tier 2 ONNX cascade (`--features onnx`):** Escalates only the uncertain global-language margin to INT8 `DistilBERT-Multilingual`, routed by an 8 KB language-group detector (`98%` accuracy) so African languages and Pidgin never degrade.
 
 ## Live API Examples (`POST /v1/check`, Pure Rust Tier 0+1, Zero ONNX)
@@ -45,23 +45,25 @@
 
 | Tier | Footprint | Typical Latency | Role |
 |---|---:|---:|---|
-| **Tier 0** | 19 KB | `320 ns – 1.3 µs` | Normalizer + 16-bit XOR filters + O(1) phrase index + 4 KB anti-dilution `Token-Max` |
-| **Tier 1** | 1.03 MB | `1.8 – 10 µs` | 20-lang Scunthorpe-masked UTF-8 Byte(3–6)+Word(1–2) Int8 + 8 KB African/Pidgin router |
+| **Tier 0** | 20 KB | `530 ns – 2.8 µs` | Normalizer + 16-bit XOR filters + O(1) phrase index + audited phonetic engine + 4 KB `Token-Max` |
+| **Tier 1** | 1.03 MB | `1.8 – 10 µs` | 20-lang Scunthorpe-masked UTF-8 Byte(3–6)+Word(1–2)+Skip-1 Bigram Int8 + 8 KB African/Pidgin router |
 | **Tier 2** *(opt-in)* | 130 MB | `6 – 18 ms` *(uncertain only)* | INT8 `DistilBERT-Multilingual` ONNX on normalized text, blended with Tier 1 |
 
 **20 benchmarked languages:** `en`, `pcm` (Nigerian Pidgin), `yor`, `ibo`, `hau`, `swa`, `am`, `es`, `fr`, `de`, `it`, `ru`, `uk`, `tt`, `ar`, `he`, `hi`, `hin`, `zh`, `ja` (+ 25-language audited dictionaries).
 
-## Benchmarks (v3, Intel i3-4160T)
+## Benchmarks (v5, Intel i3-4160T)
 
 | Metric | Pure Rust (Tier 0+1) | 3-Tier Cascade | Standalone DistilBERT INT8 |
 |---|---:|---:|---:|
-| **20-Lang Macro BalAcc** | 81.7% *(Rust: 81.6%)* | **85.8%** | 81.5% |
-| **Nigerian Pidgin (`pcm`)** | 74.8% | **80.0%** | 70.0% |
-| **5-African Macro** | **80.3%** | 78.9% | 57.8% |
-| **Jigsaw BalAcc / Clean FPR** | **94.1%** / 5.0% | 94.1% / **4.1%** | 82.3% / 6.3% |
-| **Dilution / Obfuscation Recall** | **100%** / **96.7%** | **100%** / **96.7%** | 0% / 63.3% |
-| **Scunthorpe / Benign-Trigger FPR** | **0.0%** / **6.7%** | 10.0% / 13.3% | 33.3% / 40.0% |
-| **Benign Pidgin / Identity FPR** | **0.0%** / **0.0%** | **0.0%** / **0.0%** | 30.0% / 0.0% |
+| **20-Lang Macro BalAcc** | 81.1% | **86.1%** | 81.5% |
+| **Nigerian Pidgin (`pcm`)** | 73.6% | **76.7%** | 70.0% |
+| **5-African Macro** | **79.5%** | 78.0% | 57.8% |
+| **Jigsaw BalAcc / Clean FPR** | **94.1%** / **3.8%** | 93.8% / 3.9% | 82.3% / 6.3% |
+| **Dilution / Obfuscation / Phonetic Recall** | **100%** / **96.7%** / **90.9%** | **100%** / 95.0% / **90.9%** | 0% / 63.3% / 39.4% |
+| **Violence-Verb Clean FPR / Toxic Recall** | **0.0%** / **86.7%** | — | 100.0% / 100.0% |
+| **Context-Pair Toxic Recall / Clean FPR** | **100%** / **4.0%** | **100%** / 12.0% | — |
+| **Short-Chat & Slang FPR** | **0.0%** | **0.9%** | — |
+| **Scunthorpe / Benign Pidgin / Identity FPR** | **0.0%** / **0.0%** / **0.0%** | 10.0% / **0.0%** / **0.0%** | 33.3% / 30.0% / **0.0%** |
 
 Full per-language baselines live in [`baselines/`](baselines/).
 

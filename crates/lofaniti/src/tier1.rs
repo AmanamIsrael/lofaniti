@@ -1,7 +1,7 @@
 //! Tier 1: Zero-allocation, Scunthorpe-masked 20-language UTF-8 Int8 Linear (1 MB)
 //! with Non-ASCII 9-byte CJK/Indic/Ge'ez n-grams + 8 KB Learned African/Pidgin Language Router.
 
-use crate::hash::{fx_hash_fast, mix_bigram};
+use crate::hash::{fx_hash_fast, mix_bigram, mix_skip_bigram};
 use crate::policy::LanguageRoute;
 use crate::xor_filter::Xor16Filter;
 
@@ -51,10 +51,11 @@ impl SparseInt8Linear {
         let mut acc: i32 = 0;
         let mut n_feats: u32 = 0;
 
-        // 1. Word unigrams & ordered word bigrams
+        // 1. Word unigrams, 2x adjacent word bigrams, and 2x skip-1 word bigrams (w[i-2] -> w[i])
         let mut i = 1usize;
-        let mut has_prev = false;
-        let mut prev_h = 0u64;
+        let mut n_prev = 0u8;
+        let mut prev1 = 0u64;
+        let mut prev2 = 0u64;
         while i < end {
             while i < end && slice[i].is_ascii_whitespace() {
                 i += 1;
@@ -68,14 +69,23 @@ impl SparseInt8Linear {
                 let idx = (hw >> self.shift) as usize;
                 acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
                 n_feats += 1;
-                if has_prev {
-                    let hb = mix_bigram(prev_h, hw);
+                if n_prev >= 1 {
+                    let hb = mix_bigram(prev1, hw);
                     let bidx = (hb >> self.shift) as usize;
-                    acc += unsafe { *self.weights.get_unchecked(bidx) } as i32;
-                    n_feats += 1;
+                    acc += 2 * (unsafe { *self.weights.get_unchecked(bidx) } as i32);
+                    n_feats += 2;
                 }
-                prev_h = hw;
-                has_prev = true;
+                if n_prev >= 2 {
+                    let hs = mix_skip_bigram(prev2, hw);
+                    let sidx = (hs >> self.shift) as usize;
+                    acc += 2 * (unsafe { *self.weights.get_unchecked(sidx) } as i32);
+                    n_feats += 2;
+                }
+                prev2 = prev1;
+                prev1 = hw;
+                if n_prev < 2 {
+                    n_prev += 1;
+                }
             }
         }
 
@@ -123,10 +133,11 @@ impl SparseInt8Linear {
             }
         }
 
-        if n_feats == 0 {
+        // Length-damped shrinkage prevents 1-char / 1-2 word fragments ("l", "lmao", "you dey") from amplifying!
+        if n_feats < 4 {
             return -25.0;
         }
-        (acc as f32) / (n_feats as f32).sqrt() + self.bias
+        (acc as f32) / ((n_feats as f32) + 24.0).sqrt() + self.bias
     }
 }
 

@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::hash::fx_hash_fast;
 use crate::normalize::{collapse_repeats_into, is_evasion_sep};
+use crate::phonetic::PhoneticEngine;
 use crate::policy::Tier;
 use crate::xor_filter::Xor16Filter;
 
@@ -74,6 +75,8 @@ pub struct Tier0Engine {
     pub phrases_by_first: HashMap<u64, Vec<Vec<u8>>>,
     pub phrases_byte_size: usize,
     pub stems: Vec<Vec<u8>>,
+    /// Audited Metaphone-lite phonetic matcher (catches "sok ma dik", "phuck u", "thunda faya ur papa").
+    pub phonetic: PhoneticEngine,
 }
 
 pub struct Tier0Hit {
@@ -89,6 +92,8 @@ impl Tier0Engine {
         tokmax_bin: &[u8],
         phrases_txt: &str,
         stems_txt: &str,
+        phonetic_phrases_txt: &str,
+        phonetic_words_txt: &str,
     ) -> Result<Self, String> {
         let severe_words = Xor16Filter::from_bytes(severe_bin)?;
         let collapsed_words = Xor16Filter::from_bytes(collapsed_bin)?;
@@ -99,7 +104,7 @@ impl Tier0Engine {
         for line in phrases_txt.lines().map(str::trim).filter(|s| s.len() >= 4) {
             let bytes = line.as_bytes();
             let first_end = bytes.iter().position(|&b| !is_word_byte(b)).unwrap_or(bytes.len());
-            if first_end >= 2 {
+            if first_end >= 1 {
                 let fh = fx_hash_fast(&bytes[..first_end], 99);
                 phrases_byte_size += bytes.len();
                 phrases_by_first.entry(fh).or_default().push(bytes.to_vec());
@@ -111,6 +116,7 @@ impl Tier0Engine {
             .filter(|s| s.len() >= 4)
             .map(|s| s.as_bytes().to_vec())
             .collect();
+        let phonetic = PhoneticEngine::from_texts(phonetic_phrases_txt, phonetic_words_txt);
         Ok(Self {
             severe_words,
             collapsed_words,
@@ -119,6 +125,7 @@ impl Tier0Engine {
             phrases_by_first,
             phrases_byte_size,
             stems,
+            phonetic,
         })
     }
 
@@ -129,6 +136,7 @@ impl Tier0Engine {
             + self.token_max.byte_size()
             + self.phrases_byte_size
             + self.stems.iter().map(Vec::len).sum::<usize>()
+            + self.phonetic.byte_size()
     }
 
     /// Fast censored-star check (`f*ck`, `s**t`, `b*tch`, `c*nt`, `a**hole`, `bullsh*t`, `m0therf*cker`).
@@ -270,11 +278,12 @@ impl Tier0Engine {
                 i += 1;
             }
             let tok = &norm[start..i];
-            if tok.len() < 2 {
+            if tok.is_empty() {
                 continue;
             }
 
             // O(1) multi-word severe phrase check triggered ONLY if this token starts a known phrase!
+            // Checked for 1-char tokens too so "i go end you" and "u dey mad" match in nanoseconds.
             if has_space && !self.phrases_by_first.is_empty() {
                 let fh = fx_hash_fast(tok, 99);
                 if let Some(cands) = self.phrases_by_first.get(&fh) {
@@ -344,6 +353,12 @@ impl Tier0Engine {
                 }
             }
         }
+
+        // 4. Audited Metaphone-lite phonetic signature pass ("sok ma dik", "motha foka", "thunda faya ur papa")
+        if let Some(hit) = self.phonetic.check(norm, &self.allow_words, extra_allow) {
+            return Some(hit);
+        }
+
         None
     }
 }

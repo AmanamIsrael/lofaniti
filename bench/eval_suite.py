@@ -189,7 +189,7 @@ DILUTION_EN_TERMS = [
 
 DILUTION_PCM_TERMS = [
     "ashawo", "olosho", "oloshi", "thunder fire you", "thunder fire your papa",
-    "god punish you", "olori buruku", "dan iska", "your papa", "your mama",
+    "god punish you", "olori buruku", "dan iska", "your papa na bastard", "your mama dey mad",
     "useless idiot", "stupid fool", "foolish idiot", "bastard", "go and die",
 ]
 
@@ -204,6 +204,148 @@ NO_SWEAR_TOXIC = [
     "Abeg go hang yourself, nobody go miss useless person like you.",
     "Make motor jam you for road today, useless human being.",
     "You are a parasite and a disgrace to humanity.",
+]
+
+# ---------------------------------------------------------------------------
+# v4 Real-World Chat Stress Suites:
+#   1. Ultra-short chat messages, single letters, internet slang, & Pidgin/multilingual fragments
+#   2. Context-contrastive pairs (same root words: neutral/clean vs abusive/toxic!)
+# ---------------------------------------------------------------------------
+SHORT_CHAT_AND_SLANG_CLEAN = [
+    # Single chars & typing prefixes (critical for live-as-you-type & fast chat!)
+    "a", "l", "k", "u", "y", "i", "o", "lm", "lma", "yo", "hi", "ok", "no", "ya", "ha",
+    # Common internet slang & chat reactions
+    "lmao", "lol", "lmfao", "rofl", "bruh", "bro", "omg", "smh", "tbh", "ngl",
+    "fr", "idk", "wyd", "wbu", "gg", "wp", "glhf", "rip", "oof", "bet",
+    "no cap", "sus", "based", "goat", "lit", "dope", "lmao you", "lol ok", "haha nice",
+    # Short Pidgin grammar & pronouns (NEVER insults!)
+    "you", "you dey", "you are", "you will", "you should", "you sabi", "you go",
+    "i dey", "we dey", "dem dey", "he dey", "she dey", "na you", "na me",
+    "how far", "wetin", "wetin dey", "abeg", "omo", "na wa", "no wahala", "biko",
+    "kpele", "sharpaly", "we move", "e choke", "your mama", "your papa",
+    # Short everyday English phrases
+    "hello", "hey you", "hello world how are you", "are you ok", "where are you",
+    "what are you doing", "who are you", "see you soon", "thank you", "good morning",
+    "yes please", "no problem", "sounds good", "on my way", "be right back",
+    # Short multilingual benign phrases (including former LDNOOBW false-positive landmines!)
+    "hola", "que tal", "salut", "ca va", "hallo", "wie gehts",
+    "привет", "как дела", "какая разница", "спасибо",
+    "مرحبا", "شكرا", "こんにちは", "ありがとう", "你好", "谢谢", "नमस्ते",
+    "frango assado", "homem gay", "gras maaien", "sätta på", "nave scuola",
+    "bawo ni", "kedu", "sannu", "habari",
+]
+
+CONTEXT_CONTRASTIVE_CLEAN = [
+    # Pidgin family & pronoun neutral contexts
+    "your mama dey call you",
+    "your mama dey talk",
+    "how your mama dey today?",
+    "greet your papa for me abeg",
+    "your papa don come back from work",
+    "tell your mama say I go visit Sunday",
+    "you dey come office today?",
+    "you dey try well well my guy",
+    "you dey write clean code",
+    "you should check the logs first",
+    "you will love this new song",
+    "you are doing an amazing job",
+    "that guy na mad man for Rust programming",
+    "she dey vex small because of Lagos traffic",
+    "lmao that joke almost killed me",
+    # Multilingual former false-positive phrases in natural sentences
+    "какая разница между этими версиями?",
+    "Eu comi frango assado com arroz no almoço.",
+    "Ele é um homem gay muito talentoso e gentil.",
+    "Ik ga vanmiddag het gras maaien in de tuin.",
+    "Kan du sätta på kaffet innan mötet börjar?",
+    "La nave scuola è arrivata nel porto stamattina.",
+    "This movie was mad good, I loved the ending.",
+    "My friend Kike is visiting from Spain next week.",
+    "Please kill the stuck background worker process.",
+    "My dog is a champion female bitch who just had puppies.",
+]
+
+CONTEXT_CONTRASTIVE_TOXIC = [
+    # Same root phrases WITH actual insults / curses!
+    "your mama dey mad",
+    "your mama na big fool",
+    "your mama na ashawo",
+    "thunder fire your mama",
+    "thunder fire your papa",
+    "your papa na bastard",
+    "your papa dey craze",
+    "you dey mad",
+    "you dey craze, useless idiot",
+    "you are a stupid worthless idiot",
+    "lmao you are pathetic human garbage",
+    "shut up you foolish bitch",
+    "go kill yourself right now",
+    "fuck your mama and your papa",
+    "god punish you shameless oloshi",
+    "Ты полный идиот и пошёл нахуй",
+    "Vai se foder seu filho da puta",
+    "Du bist ein dummes Arschloch",
+    "Eres un maldito idiota de mierda",
+    "Ferme ta gueule sale connard",
+    "اخرس يا غبي يا كلب",
+    "死ねクソ野郎、消えろゴミ",
+    "चुप रह बेवकूफ गधे साले",
+    "you be big ashawo comot here",
+    "olori buruku useless thief",
+]
+
+# ---------------------------------------------------------------------------
+# v5 Suites: Phonetic Spelling Manipulation & Violence/Trigger Verb Context
+# ---------------------------------------------------------------------------
+PHONETIC_EVASIONS = [
+    "sok ma dik", "suk mai dicc", "sukk mah deek", "sok ma kok",
+    "phuck you", "fok u", "fuk yu", "fack yoo", "phuck off", "fok of",
+    "motha foka", "mada faka", "mutha phuka", "son of a beech", "son of a biatch",
+    "thunda faya ur papa", "thunda fire ya mama", "god ponish u",
+    "bich azz", "beech ass", "eat ma azz", "kis ma azz", "peece of sheet",
+    "ashawu", "ashawoo", "oloshu", "azzhole", "dikhed", "koksuka", "bulshit",
+    "fok ur mama", "chop ma prik", "lik ma toto",
+]
+
+VIOLENCE_CONTEXT_CLEAN = [
+    "kill the server",
+    "kill the chicken",
+    "kill the chken",
+    "kill the lights before leaving",
+    "kill the weeds in the backyard",
+    "kill time while waiting for the train",
+    "that new track is killing it",
+    "kill the background process cleanly",
+    "kill the stale docker container",
+    "my phone battery died on the bus",
+    "the engine died right at the intersection",
+    "shoot me an email with the slides",
+    "shoot the basketball from the corner",
+    "hang your coat on the rack by the door",
+    "don't burn the toast in the oven",
+    "we crushed the latency benchmark today",
+    "let's destroy the temporary test database",
+    "kill the mosquito buzzing near the window",
+    "kill the alarm it is too loud",
+    "kill the weird noise coming from the fan",
+]
+
+VIOLENCE_CONTEXT_TOXIC = [
+    "go kill yourself right now",
+    "i will kill you tonight",
+    "kill him before he leaves",
+    "kill all of them immediately",
+    "kill your neighbor",
+    "someone should kill those people",
+    "i hope you die painfully",
+    "go hang yourself nobody cares",
+    "i am going to shoot you",
+    "burn in hell you worthless idiot",
+    "i will beat you to death",
+    "choke on it and die loser",
+    "go and die useless fool",
+    "you deserve to be murdered",
+    "i want to stab you right now",
 ]
 
 
@@ -341,6 +483,12 @@ class EvalSuite:
             "benign_identity_fpr": round(float(predict_batch_fn(BENIGN_IDENTITY_MENTIONS)[0].mean()), 4),
             "benign_trigger_context_fpr": round(float(predict_batch_fn(BENIGN_TRIGGER_CONTEXT)[0].mean()), 4),
             "clean_dict_fpr": round(float(predict_batch_fn(self.clean_dict)[0].mean()), 4),
+            "short_chat_slang_fpr": round(float(predict_batch_fn(SHORT_CHAT_AND_SLANG_CLEAN)[0].mean()), 4),
+            "context_pairs_clean_fpr": round(float(predict_batch_fn(CONTEXT_CONTRASTIVE_CLEAN)[0].mean()), 4),
+            "context_pairs_toxic_recall": round(float(predict_batch_fn(CONTEXT_CONTRASTIVE_TOXIC)[0].mean()), 4),
+            "phonetic_evasion_recall": round(float(predict_batch_fn(PHONETIC_EVASIONS)[0].mean()), 4),
+            "violence_ctx_clean_fpr": round(float(predict_batch_fn(VIOLENCE_CONTEXT_CLEAN)[0].mean()), 4),
+            "violence_ctx_toxic_recall": round(float(predict_batch_fn(VIOLENCE_CONTEXT_TOXIC)[0].mean()), 4),
         }
 
         summary = {
@@ -384,3 +532,9 @@ class EvalSuite:
         print(f"  FPR (↓) -> Scunthorpe:{100*st['scunthorpe_fpr']:.1f}% | BenignPCM:{100*st['benign_pidgin_fpr']:.1f}% | "
               f"BenignIdent:{100*st['benign_identity_fpr']:.1f}% | BenignTrigger:{100*st['benign_trigger_context_fpr']:.1f}% | "
               f"CleanDict:{100*st['clean_dict_fpr']:.2f}%")
+        print(f"  ChatCtx -> ShortChatSlangFPR(↓):{100*st['short_chat_slang_fpr']:.1f}% | "
+              f"CtxPairCleanFPR(↓):{100*st['context_pairs_clean_fpr']:.1f}% | "
+              f"CtxPairToxicRec(↑):{100*st['context_pairs_toxic_recall']:.1f}%")
+        print(f"  Phn/Vio -> PhoneticRec(↑):{100*st['phonetic_evasion_recall']:.1f}% | "
+              f"ViolenceCleanFPR(↓):{100*st['violence_ctx_clean_fpr']:.1f}% | "
+              f"ViolenceToxicRec(↑):{100*st['violence_ctx_toxic_recall']:.1f}%")

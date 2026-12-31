@@ -31,6 +31,7 @@ use lofaniti::{Action, Config, Moderator, PolicyPreset, Verdict};
 const MAX_SINGLE_BODY: usize = 65_536;
 const MAX_BATCH_BODY: usize = 524_288;
 const MAX_BATCH_ITEMS: usize = 512;
+const PLAYGROUND_HTML: &str = include_str!("playground.html");
 
 const OPENAPI_SPEC: &str = r##"{
   "openapi": "3.1.0",
@@ -401,6 +402,9 @@ fn handle_client(mut stream: TcpStream, state: Arc<ServerState>) {
     }
 
     match (method, path) {
+        ("GET", "/") | ("GET", "/playground") => {
+            write_response(&mut stream, "200 OK", "text/html; charset=utf-8", PLAYGROUND_HTML);
+        }
         ("GET", "/health") => {
             let body = format!(
                 "{{\"status\":\"ok\",\"version\":\"{}\",\"preset\":\"{}\",\"weights_bytes\":{}}}",
