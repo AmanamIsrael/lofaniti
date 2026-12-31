@@ -1,0 +1,12 @@
+[package]
+name = "lofaniti-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "lofaniti-server"
+path = "src/main.rs"
+
+[dependencies]
+lofaniti = { path = "../lofaniti" }

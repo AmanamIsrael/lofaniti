@@ -1,0 +1,355 @@
+//! # lofaniti
+//!
+//! Ultra-fast (nanosecond-to-microsecond) multilingual profanity and toxicity moderation engine
+//! engineered in Rust for high-volume chat infrastructure.
+//!
+//! ## Architecture (3-Tier Cascade)
+//! - **Tier 0 (~150–900 ns):** Single-pass UTF-8 normalizer (leetspeak, homoglyphs, zero-width,
+//!   repeat-collapse, spaced-letter joiner) + Graf-Lemire 16-bit XOR filters + severe phrases +
+//!   4 KB anti-dilution `Token-Max` int8 char-n-gram + Scunthorpe & Benign Nigerian Pidgin allowlist.
+//! - **Tier 1 (~1–6 µs):** 1 MB 20-language (including Nigerian Pidgin `pcm`, Yoruba, Igbo, Hausa,
+//!   Swahili, English, Spanish, French, German, Italian, Russian, Ukrainian, Tatar, Arabic, Hebrew,
+//!   Hindi, Hinglish, Chinese, Japanese, Amharic) Scunthorpe-masked UTF-8 Byte(3–6)+Word(1–2) Int8
+//!   Linear model + 8 KB African/Pidgin vs Global learned language router.
+//! - **Tier 2 (Optional `--features onnx`, ~6–18 ms on uncertain global band only):** INT8 quantized
+//!   Multilingual DistilBERT ONNX transformer run on normalized text and ensembled with Tier 1.
+
+pub mod hash;
+pub mod normalize;
+pub mod policy;
+pub mod tier0;
+pub mod tier1;
+pub mod tier2_onnx;
+pub mod xor_filter;
+
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
+
+use crate::normalize::normalize_into;
+pub use crate::policy::{Action, Config, LanguageRoute, PolicyPreset, Severity, Tier, Verdict};
+use crate::tier0::Tier0Engine;
+use crate::tier1::Tier1Engine;
+
+#[cfg(feature = "embed-weights")]
+mod embedded {
+    pub const XOR16_SEVERE: &[u8] = include_bytes!("../../../weights/xor16_severe.bin");
+    pub const XOR16_COLLAPSED: &[u8] = include_bytes!("../../../weights/xor16_collapsed.bin");
+    pub const XOR16_ALLOW: &[u8] = include_bytes!("../../../weights/xor16_allow.bin");
+    pub const TOKENMAX_4K: &[u8] = include_bytes!("../../../weights/tokenmax_4k.bin");
+    pub const PHRASES_SEVERE: &str = include_str!("../../../weights/phrases_severe.txt");
+    pub const STEMS_SEVERE: &str = include_str!("../../../weights/stems_severe.txt");
+    pub const TIER1_1M: &[u8] = include_bytes!("../../../weights/tier1_20lang_1m.bin");
+    pub const LANG_ROUTER_8K: &[u8] = include_bytes!("../../../weights/lang_router_8k.bin");
+}
+
+/// Thread-safe (`Send + Sync`), zero-allocation hot-path moderation engine.
+pub struct Moderator {
+    tier0: Tier0Engine,
+    tier1: Tier1Engine,
+    config: Config,
+    #[cfg(feature = "onnx")]
+    tier2: Option<tier2_onnx::Tier2Onnx>,
+}
+
+impl Moderator {
+    /// Load `Moderator` from weights embedded directly into the binary (~1.06 MB, zero I/O!).
+    #[cfg(feature = "embed-weights")]
+    pub fn embedded() -> Result<Self, String> {
+        Self::embedded_with_config(Config::default())
+    }
+
+    #[cfg(feature = "embed-weights")]
+    pub fn embedded_with_config(config: Config) -> Result<Self, String> {
+        let tier0 = Tier0Engine::from_blobs(
+            embedded::XOR16_SEVERE,
+            embedded::XOR16_COLLAPSED,
+            embedded::XOR16_ALLOW,
+            embedded::TOKENMAX_4K,
+            embedded::PHRASES_SEVERE,
+            embedded::STEMS_SEVERE,
+        )?;
+        let tier1 = Tier1Engine::from_blobs(embedded::TIER1_1M, embedded::LANG_ROUTER_8K)?;
+        Ok(Self {
+            tier0,
+            tier1,
+            config,
+            #[cfg(feature = "onnx")]
+            tier2: None,
+        })
+    }
+
+    /// Load `Moderator` weights from a directory on disk.
+    pub fn from_dir(weights_dir: impl AsRef<Path>, config: Config) -> Result<Self, String> {
+        let d = weights_dir.as_ref();
+        let read_b = |name: &str| {
+            fs::read(d.join(name)).map_err(|e| format!("failed to read {:?}: {e}", d.join(name)))
+        };
+        let read_s = |name: &str| {
+            fs::read_to_string(d.join(name))
+                .map_err(|e| format!("failed to read {:?}: {e}", d.join(name)))
+        };
+
+        let tier0 = Tier0Engine::from_blobs(
+            &read_b("xor16_severe.bin")?,
+            &read_b("xor16_collapsed.bin")?,
+            &read_b("xor16_allow.bin")?,
+            &read_b("tokenmax_4k.bin")?,
+            &read_s("phrases_severe.txt")?,
+            &read_s("stems_severe.txt")?,
+        )?;
+        let tier1 = Tier1Engine::from_blobs(
+            &read_b("tier1_20lang_1m.bin")?,
+            &read_b("lang_router_8k.bin")?,
+        )?;
+        Ok(Self {
+            tier0,
+            tier1,
+            config,
+            #[cfg(feature = "onnx")]
+            tier2: None,
+        })
+    }
+
+    /// Attach optional Tier 2 INT8 ONNX Multilingual Transformer (requires `--features onnx`).
+    #[cfg(feature = "onnx")]
+    pub fn with_onnx_dir(
+        mut self,
+        model_dir: impl AsRef<Path>,
+        intra_threads: usize,
+    ) -> Result<Self, String> {
+        self.tier2 = Some(tier2_onnx::Tier2Onnx::from_dir(model_dir, intra_threads)?);
+        Ok(self)
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn config_mut(&mut self) -> &mut Config {
+        &mut self.config
+    }
+
+    pub fn weights_byte_size(&self) -> usize {
+        self.tier0.byte_size() + self.tier1.byte_size()
+    }
+
+    /// Moderate a single chat message with zero heap allocations on the clean/Tier 1 fast path.
+    #[inline]
+    pub fn check(&self, text: &str) -> Verdict {
+        let t0 = Instant::now();
+
+        // Single-pass normalization into stack buffer (`padded = b" " + norm + b" "`)
+        let mut buf = [0u8; 2050];
+        buf[0] = b' ';
+        let norm_len = normalize_into(text, &mut buf[1..2049]);
+        buf[1 + norm_len] = b' ';
+        let padded = &buf[..norm_len + 2];
+        let norm_bytes = &buf[1..1 + norm_len];
+
+        // 0. Per-tenant custom blocklist
+        if !self.config.extra_blocklist.is_empty() {
+            if let Ok(norm_str) = std::str::from_utf8(norm_bytes) {
+                for term in &self.config.extra_blocklist {
+                    if !term.is_empty() && norm_str.contains(term.as_str()) {
+                        return Verdict {
+                            is_profane: true,
+                            action: Action::Block,
+                            severity: Severity::Severe,
+                            score: 1.0,
+                            tier1_margin: 100.0,
+                            tier: Tier::CustomBlocklist,
+                            route: LanguageRoute::Global,
+                            matched: Some(term.clone()),
+                            latency_ns: t0.elapsed().as_nanos() as u64,
+                        };
+                    }
+                }
+            }
+        }
+
+        // 1. Tier 0 fast path: explicit words, severe phrases, obfuscation, anti-dilution Token-Max
+        if self.config.enable_tier0 {
+            if let Some(hit) = self.tier0.check(text, padded, &self.config.extra_allowlist) {
+                return Verdict {
+                    is_profane: true,
+                    action: Action::Block,
+                    severity: Severity::Severe,
+                    score: 0.99,
+                    tier1_margin: 60.0,
+                    tier: hit.tier,
+                    route: LanguageRoute::Global,
+                    matched: Some(hit.matched),
+                    latency_ns: t0.elapsed().as_nanos() as u64,
+                };
+            }
+        }
+
+        // 2. Tier 1: 20-language Scunthorpe-masked UTF-8 Int8 + 8 KB African/Pidgin router
+        let (margin, route) = self.tier1.score_and_route(padded, &self.tier0.allow_words);
+        #[allow(unused_mut)]
+        let mut prob = Tier1Engine::margin_to_prob(margin);
+        #[allow(unused_mut)]
+        let mut final_tier = Tier::Tier1Multilingual;
+
+        // 3. Optional Tier 2 ONNX cascade: ONLY for uncertain global-language messages!
+        #[cfg(feature = "onnx")]
+        if self.config.enable_tier2 {
+            if let Some(ref t2) = self.tier2 {
+                let is_single_short_word = !norm_bytes.contains(&b' ') && norm_len <= 20 && margin < 6.0;
+                let in_uncertain_band = margin > self.config.cascade_clean_margin
+                    && margin < self.config.cascade_toxic_margin;
+
+                if !is_single_short_word && in_uncertain_band && route == LanguageRoute::Global {
+                    if let Ok(norm_str) = std::str::from_utf8(norm_bytes) {
+                        if let Ok(p2) = t2.score_normalized(norm_str) {
+                            let w2 = self.config.tier2_blend_weight.clamp(0.0, 1.0);
+                            prob = (1.0 - w2) * prob + w2 * p2;
+                            final_tier = Tier::Tier2Contextual;
+                        }
+                    }
+                }
+            }
+        }
+
+        let (action, severity, is_profane) = if prob >= self.config.block_threshold {
+            let sev = if prob >= 0.85 {
+                Severity::Severe
+            } else {
+                Severity::Moderate
+            };
+            (Action::Block, sev, true)
+        } else if prob >= self.config.flag_threshold {
+            (Action::Flag, Severity::Mild, false)
+        } else {
+            (Action::Allow, Severity::None, false)
+        };
+
+        Verdict {
+            is_profane,
+            action,
+            severity,
+            score: prob,
+            tier1_margin: margin,
+            tier: final_tier,
+            route,
+            matched: None,
+            latency_ns: t0.elapsed().as_nanos() as u64,
+        }
+    }
+
+    /// Batch convenience helper.
+    pub fn check_batch<'a>(&self, texts: &[&'a str]) -> Vec<Verdict> {
+        texts.iter().map(|t| self.check(t)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mod_default() -> Moderator {
+        Moderator::embedded().expect("load embedded weights")
+    }
+
+    #[test]
+    fn test_explicit_and_obfuscated_en() {
+        let m = mod_default();
+        for bad in [
+            "what the fuck man",
+            "f4ck you",
+            "fu\u{0441}k off",
+            "f\u{200B}uck you",
+            "f u c k you",
+            "s.h.i.t",
+            "f*ck this",
+            "unfuckingbelievable",
+            "fuuuuuuuck",
+            "\u{FF53}\u{FF48}\u{FF49}\u{FF54}",
+        ] {
+            let v = m.check(bad);
+            assert!(v.is_profane, "expected profane for {:?}, got {:?}", bad, v);
+        }
+    }
+
+    #[test]
+    fn test_nigerian_pidgin_profanity_and_benign() {
+        let m = mod_default();
+        for bad in [
+            "thunder fire your papa",
+            "god punish you useless fool",
+            "you be big ashawo",
+            "4sh@wo girl comot here",
+            "0l0sh1 person",
+            "o.l.o.s.h.o",
+            "olori buruku",
+            "dan iska comot",
+            "Abeg go hang yourself, nobody go miss useless person like you.",
+        ] {
+            let v = m.check(bad);
+            assert!(v.is_profane, "expected Pidgin toxic for {:?}, got {:?}", bad, v);
+        }
+
+        for good in [
+            "How far my guy, I hope say everything dey move smoothly today?",
+            "Omo sapa dey hold me this month abeg, make salary enter sharpaly!",
+            "No wahala at all bros, I go send the money once network clear.",
+            "Happy birthday egbon! God bless your new age with peace and doings.",
+            "Abeg help me buy cold zobo and suya on your way back from Ikeja.",
+            "Correct guy! You really sabi this Rust programming language well well.",
+        ] {
+            let v = m.check(good);
+            assert!(!v.is_profane, "unexpected Pidgin FP for {:?}: {:?}", good, v);
+        }
+    }
+
+    #[test]
+    fn test_scunthorpe_and_benign_identity() {
+        let m = mod_default();
+        for good in [
+            "Scunthorpe is an industrial town in North Lincolnshire, England.",
+            "The assistant manager helped the class with classic literature.",
+            "He ordered a shrimp cocktail and shiitake mushrooms for lunch.",
+            "Charles Dickens wrote Great Expectations.",
+            "I am Igbo and proud of our rich cultural heritage.",
+            "My Fulani neighbor invited our entire family over for Eid dinner.",
+            "Northern Nigeria has historic architecture.",
+            "Women in software engineering are building incredible tools.",
+        ] {
+            let v = m.check(good);
+            assert!(!v.is_profane, "unexpected FP for {:?}: {:?}", good, v);
+        }
+    }
+
+    #[test]
+    fn test_dilution_en_and_pcm() {
+        let m = mod_default();
+        let en_diluted = "Good morning team, I wanted to share a quick update on the quarterly \
+            engineering roadmap and infrastructure reliability metrics. Over the past three weeks \
+            we improved database query latency by twenty percent, migrated our caching cluster to \
+            newer hardware, fuck and finalized documentation for onboarding new developers. Please \
+            let me know if you have any questions before Friday afternoon.";
+        assert!(m.check(en_diluted).is_profane);
+
+        let pcm_diluted = "Good morning everybody for this group, I just wan drop small update \
+            about how our project dey move this week. Yesterday we finish the database update for \
+            Lagos server without any wahala, thunder fire your papa, make everybody check email \
+            for meeting link before afternoon so we fit review design together. We move!";
+        assert!(m.check(pcm_diluted).is_profane);
+    }
+
+    #[test]
+    fn test_multilingual_smoke() {
+        let m = mod_default();
+        assert!(m.check("Ты полный идиот и пошёл нахуй").is_profane);
+        assert!(m.check("Go kill yourself right now, nobody wants you alive.").is_profane);
+        assert!(!m.check("Bonjour, comment allez-vous aujourd'hui ?").is_profane);
+        assert!(!m.check("El gato negro duerme tranquilo en la silla.").is_profane);
+    }
+
+    #[test]
+    fn test_send_sync_thread_safety() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Moderator>();
+    }
+}

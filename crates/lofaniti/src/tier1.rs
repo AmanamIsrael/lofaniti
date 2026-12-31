@@ -1,0 +1,185 @@
+//! Tier 1: Zero-allocation, Scunthorpe-masked 20-language UTF-8 Int8 Linear (1 MB)
+//! + 8 KB Learned African/Pidgin/Amharic vs Global Language Router.
+
+use crate::hash::{fx_hash_fast, mix_bigram};
+use crate::policy::LanguageRoute;
+use crate::xor_filter::Xor16Filter;
+
+#[derive(Clone, Debug)]
+pub struct SparseInt8Linear {
+    shift: u32,
+    bias: f32,
+    weights: Vec<i8>,
+}
+
+impl SparseInt8Linear {
+    pub fn from_bytes(data: &[u8]) -> Result<Self, String> {
+        if data.len() < 12 {
+            return Err("linear blob too short".into());
+        }
+        let bits = u32::from_le_bytes(data[0..4].try_into().unwrap());
+        let m = u32::from_le_bytes(data[4..8].try_into().unwrap()) as usize;
+        let bias = f32::from_le_bytes(data[8..12].try_into().unwrap());
+        if data.len() != 12 + m {
+            return Err(format!(
+                "linear blob size mismatch: got {}, expected {}",
+                data.len(),
+                12 + m
+            ));
+        }
+        let weights: Vec<i8> = data[12..].iter().map(|&b| b as i8).collect();
+        Ok(Self {
+            shift: 64 - bits,
+            bias,
+            weights,
+        })
+    }
+
+    pub fn byte_size(&self) -> usize {
+        12 + self.weights.len()
+    }
+
+    /// Score normalized padded buffer (`b" " + norm + b" "`) using bit-identical UTF-8 Byte(3-6) + Word(1-2).
+    /// When `skip_mask` is Some, byte n-grams overlapping allowlisted Scunthorpe tokens are skipped!
+    #[inline]
+    pub fn score_padded(&self, padded: &[u8], skip_mask: Option<&[u8]>) -> f32 {
+        let cap_len = padded.len().min(514);
+        let slice = &padded[..cap_len];
+        let end = cap_len - 1;
+
+        let mut acc: i32 = 0;
+        let mut n_feats: u32 = 0;
+
+        // 1. Word unigrams & ordered word bigrams
+        let mut i = 1usize;
+        let mut has_prev = false;
+        let mut prev_h = 0u64;
+        while i < end {
+            while i < end && slice[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            let start = i;
+            while i < end && !slice[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i - start >= 2 {
+                let hw = fx_hash_fast(&slice[start..i], 1);
+                let idx = (hw >> self.shift) as usize;
+                acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
+                n_feats += 1;
+                if has_prev {
+                    let hb = mix_bigram(prev_h, hw);
+                    let bidx = (hb >> self.shift) as usize;
+                    acc += unsafe { *self.weights.get_unchecked(bidx) } as i32;
+                    n_feats += 1;
+                }
+                prev_h = hw;
+                has_prev = true;
+            }
+        }
+
+        // 2. UTF-8 byte 3, 4, 5, 6-grams (6-grams capture 2-char CJK words without any tokenizer!)
+        for n in 3..=6usize {
+            if cap_len < n {
+                continue;
+            }
+            let seed = n as u64;
+            let limit = cap_len - n;
+            if let Some(mask) = skip_mask {
+                for j in 0..=limit {
+                    let mut masked = false;
+                    for k in 0..n {
+                        if unsafe { *mask.get_unchecked(j + k) } != 0 {
+                            masked = true;
+                            break;
+                        }
+                    }
+                    if masked {
+                        continue;
+                    }
+                    let idx = (fx_hash_fast(&slice[j..j + n], seed) >> self.shift) as usize;
+                    acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
+                    n_feats += 1;
+                }
+            } else {
+                for j in 0..=limit {
+                    let idx = (fx_hash_fast(&slice[j..j + n], seed) >> self.shift) as usize;
+                    acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
+                    n_feats += 1;
+                }
+            }
+        }
+
+        if n_feats == 0 {
+            return -25.0;
+        }
+        (acc as f32) / (n_feats as f32).sqrt() + self.bias
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Tier1Engine {
+    pub linear: SparseInt8Linear,
+    pub lang_router: SparseInt8Linear,
+}
+
+impl Tier1Engine {
+    pub fn from_blobs(tier1_bin: &[u8], router_bin: &[u8]) -> Result<Self, String> {
+        Ok(Self {
+            linear: SparseInt8Linear::from_bytes(tier1_bin)?,
+            lang_router: SparseInt8Linear::from_bytes(router_bin)?,
+        })
+    }
+
+    pub fn byte_size(&self) -> usize {
+        self.linear.byte_size() + self.lang_router.byte_size()
+    }
+
+    /// Build stack-allocated Scunthorpe skip mask for `padded[..cap_len]`. Returns `true` if any byte was masked.
+    #[inline]
+    pub fn build_skip_mask(padded: &[u8], allow_filter: &Xor16Filter, mask_out: &mut [u8; 514]) -> bool {
+        let cap_len = padded.len().min(514);
+        let mut any = false;
+        let mut i = 1usize;
+        let end = cap_len - 1;
+        while i < end {
+            while i < end && !padded[i].is_ascii_lowercase() {
+                i += 1;
+            }
+            let start = i;
+            while i < end && padded[i].is_ascii_lowercase() {
+                i += 1;
+            }
+            if i - start >= 3 && allow_filter.contains(&padded[start..i]) {
+                if !any {
+                    mask_out[..cap_len].fill(0);
+                    any = true;
+                }
+                mask_out[start..i].fill(1);
+            }
+        }
+        any
+    }
+
+    /// Score message margin AND route language group in ~1-6 microseconds (zero heap allocations!).
+    #[inline]
+    pub fn score_and_route(&self, padded: &[u8], allow_filter: &Xor16Filter) -> (f32, LanguageRoute) {
+        let mut mask_buf = [0u8; 514];
+        let has_mask = Self::build_skip_mask(padded, allow_filter, &mut mask_buf);
+        let mask_opt = if has_mask { Some(&mask_buf[..]) } else { None };
+        let margin = self.linear.score_padded(padded, mask_opt);
+        let route_score = self.lang_router.score_padded(padded, None);
+        let route = if route_score > 0.0 {
+            LanguageRoute::AfricanOrPidgin
+        } else {
+            LanguageRoute::Global
+        };
+        (margin, route)
+    }
+
+    #[inline]
+    pub fn margin_to_prob(margin: f32) -> f32 {
+        let x = (margin / 14.0).clamp(-20.0, 20.0);
+        1.0 / (1.0 + (-x).exp())
+    }
+}

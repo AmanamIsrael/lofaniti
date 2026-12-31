@@ -1,0 +1,8 @@
+/target
+/.venv
+/datasets/raw
+/datasets/clean
+/models
+/scripts/libfast_feat.so
+__pycache__/
+*.pyc

@@ -1,0 +1,12 @@
+[package]
+name = "lofaniti-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "lofaniti"
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+lofaniti = { path = "../lofaniti" }
