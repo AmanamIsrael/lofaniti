@@ -1,0 +1,29 @@
+# lofaniti
+
+> Sub-microsecond to microsecond multilingual profanity & toxicity moderation API in Rust (20+ languages including Nigerian Pidgin `pcm`, 1.05 MB embedded weights, zero runtime deps).
+
+## Run via Docker
+docker compose up -d
+# Listens on http://localhost:8088 (39 MB non-root distroless image, ~1.6 MiB RAM)
+
+## Env Vars
+- LOFANITI_ADDR=0.0.0.0:8088
+- LOFANITI_PRESET=balanced | strict | permissive
+- LOFANITI_ALLOWLIST=word1,word2
+- LOFANITI_BLOCKLIST=term1,term2
+- LOFANITI_API_KEY=<optional; checked via Authorization: Bearer or X-API-Key on /v1/*>
+
+## Endpoints
+- POST /v1/check
+  Body: {"text": "..."} (or raw text/plain, max 64 KiB)
+  Response 200: {"is_profane": bool, "action": "allow"|"flag"|"block", "severity": "none"|"mild"|"moderate"|"severe", "score": float, "tier1_margin": float, "tier": str, "route": "global"|"african_or_pidgin", "matched": str|null, "latency_ns": int}
+- POST /v1/batch
+  Body: {"texts": ["...", "..."]} (max 512 items / 512 KiB)
+  Response 200: {"results": [Verdict...], "count": int, "blocked": int, "flagged": int, "total_latency_ns": int}
+- GET /health -> {"status": "ok", "version": "0.1.0", "preset": "...", "weights_bytes": 1076064}
+- GET /metrics -> Prometheus counters
+- GET /openapi.json -> OpenAPI 3.1.0 JSON schema
+
+## Docs
+- Full API reference: docs/API.md
+- AI agent & guardrail guide: docs/AGENTS.md

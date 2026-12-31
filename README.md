@@ -67,6 +67,13 @@ Full per-language baselines live in [`baselines/`](baselines/).
 
 ## Quickstart
 
+### Docker (Plug & Play API)
+```bash
+docker compose up -d
+curl -s -X POST http://localhost:8088/v1/check -d '{"text":"How far my guy, no wahala!"}'
+```
+Full HTTP API docs (single, batch, auth, presets, OpenAPI): [`docs/API.md`](docs/API.md) · AI agent & guardrail integration: [`docs/AGENTS.md`](docs/AGENTS.md) · Compact agent spec: [`llms.txt`](llms.txt).
+
 ### Rust
 ```rust
 use lofaniti::{Config, Moderator, PolicyPreset};
@@ -88,7 +95,7 @@ RUSTFLAGS="-C target-cpu=native" cargo build --release --workspace
 ./target/release/lofaniti check "thunder fire your papa"
 ./target/release/lofaniti bench
 
-# HTTP microservice (POST /v1/check, GET /health, GET /metrics)
+# HTTP microservice (POST /v1/check, POST /v1/batch, GET /health, GET /metrics, GET /openapi.json)
 LOFANITI_ADDR=0.0.0.0:8088 ./target/release/lofaniti-server
 ```
 
