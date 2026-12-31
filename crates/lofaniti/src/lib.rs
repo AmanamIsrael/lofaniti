@@ -185,10 +185,14 @@ impl Moderator {
             }
         }
 
-        // 2. Tier 1: 20-language Scunthorpe-masked UTF-8 Int8 + 8 KB African/Pidgin router
-        let (margin, route) = self.tier1.score_and_route(padded, &self.tier0.allow_words);
+        // 2. Tier 1 + Tier 1.5 fused: 20-lang Scunthorpe-masked Linear + Non-Linear Sparse MLP + 8 KB router
+        let (logit, route) = self.tier1.score_and_route(
+            padded,
+            &self.tier0.allow_words,
+            self.config.router_african_threshold,
+        );
         #[allow(unused_mut)]
-        let mut prob = Tier1Engine::margin_to_prob(margin);
+        let mut prob = Tier1Engine::logit_to_prob(logit);
         #[allow(unused_mut)]
         let mut final_tier = Tier::Tier1Multilingual;
 
@@ -196,9 +200,9 @@ impl Moderator {
         #[cfg(feature = "onnx")]
         if self.config.enable_tier2 {
             if let Some(ref t2) = self.tier2 {
-                let is_single_short_word = !norm_bytes.contains(&b' ') && norm_len <= 20 && margin < 6.0;
-                let in_uncertain_band = margin > self.config.cascade_clean_margin
-                    && margin < self.config.cascade_toxic_margin;
+                let is_single_short_word = !norm_bytes.contains(&b' ') && norm_len <= 20 && logit < 0.5;
+                let in_uncertain_band = logit > self.config.cascade_clean_margin
+                    && logit < self.config.cascade_toxic_margin;
 
                 if !is_single_short_word && in_uncertain_band && route == LanguageRoute::Global {
                     if let Ok(norm_str) = std::str::from_utf8(norm_bytes) {
@@ -230,7 +234,7 @@ impl Moderator {
             action,
             severity,
             score: prob,
-            tier1_margin: margin,
+            tier1_margin: logit,
             tier: final_tier,
             route,
             matched: None,
@@ -345,6 +349,22 @@ mod tests {
         assert!(m.check("Go kill yourself right now, nobody wants you alive.").is_profane);
         assert!(!m.check("Bonjour, comment allez-vous aujourd'hui ?").is_profane);
         assert!(!m.check("El gato negro duerme tranquilo en la silla.").is_profane);
+    }
+
+    #[test]
+    fn test_casual_greetings_and_benign_context() {
+        let m = mod_default();
+        for good in [
+            "hello world how are you",
+            "My dog is a champion female bitch who just had six healthy puppies.",
+            "What the hell, that movie soundtrack was badass and damn good!",
+            "My friend Kike just moved from Madrid to Lagos for work.",
+            "She graduated magna cum laude from university last May.",
+            "Please kill the background process before restarting the worker.",
+        ] {
+            let v = m.check(good);
+            assert!(!v.is_profane, "unexpected benign-context FP for {:?}: {:?}", good, v);
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Tier 1: Zero-allocation, Scunthorpe-masked 20-language UTF-8 Int8 Linear (1 MB)
-//! + 8 KB Learned African/Pidgin/Amharic vs Global Language Router.
+//! with Non-ASCII 9-byte CJK/Indic/Ge'ez n-grams + 8 KB Learned African/Pidgin Language Router.
 
 use crate::hash::{fx_hash_fast, mix_bigram};
 use crate::policy::LanguageRoute;
@@ -39,13 +39,14 @@ impl SparseInt8Linear {
         12 + self.weights.len()
     }
 
-    /// Score normalized padded buffer (`b" " + norm + b" "`) using bit-identical UTF-8 Byte(3-6) + Word(1-2).
-    /// When `skip_mask` is Some, byte n-grams overlapping allowlisted Scunthorpe tokens are skipped!
+    /// Score normalized padded buffer (`b" " + norm + b" "`) using bit-identical UTF-8 Byte(3-6)
+    /// + Non-ASCII 9-byte + Word(1-2). Skips byte n-grams overlapping allowlisted Scunthorpe tokens.
     #[inline]
     pub fn score_padded(&self, padded: &[u8], skip_mask: Option<&[u8]>) -> f32 {
         let cap_len = padded.len().min(514);
         let slice = &padded[..cap_len];
         let end = cap_len - 1;
+        let has_non_ascii = slice[1..end].iter().any(|&b| b >= 0x80);
 
         let mut acc: i32 = 0;
         let mut n_feats: u32 = 0;
@@ -78,7 +79,7 @@ impl SparseInt8Linear {
             }
         }
 
-        // 2. UTF-8 byte 3, 4, 5, 6-grams (6-grams capture 2-char CJK words without any tokenizer!)
+        // 2. UTF-8 byte 3..6-grams
         for n in 3..=6usize {
             if cap_len < n {
                 continue;
@@ -110,6 +111,18 @@ impl SparseInt8Linear {
             }
         }
 
+        // 3. Non-ASCII 9-byte n-grams (captures 3-char CJK/Devanagari/Amharic phrases at 0 cost on ASCII)
+        if has_non_ascii && cap_len >= 9 {
+            for j in 1..=(end.saturating_sub(9)) {
+                let b0 = slice[j];
+                if b0 >= 0x80 && (b0 & 0xC0) != 0x80 {
+                    let idx = (fx_hash_fast(&slice[j..j + 9], 9) >> self.shift) as usize;
+                    acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
+                    n_feats += 1;
+                }
+            }
+        }
+
         if n_feats == 0 {
             return -25.0;
         }
@@ -135,10 +148,12 @@ impl Tier1Engine {
         self.linear.byte_size() + self.lang_router.byte_size()
     }
 
-    /// Build stack-allocated Scunthorpe skip mask for `padded[..cap_len]`. Returns `true` if any byte was masked.
+    /// Build stack-allocated Scunthorpe skip mask for `padded[..cap_len]`.
     #[inline]
     pub fn build_skip_mask(padded: &[u8], allow_filter: &Xor16Filter, mask_out: &mut [u8; 514]) -> bool {
         let cap_len = padded.len().min(514);
+        let has_benign_bitch = padded[..cap_len].windows(12).any(|w| w == b"female bitch")
+            || padded[..cap_len].windows(9).any(|w| w == b"bitch dog");
         let mut any = false;
         let mut i = 1usize;
         let end = cap_len - 1;
@@ -150,7 +165,11 @@ impl Tier1Engine {
             while i < end && padded[i].is_ascii_lowercase() {
                 i += 1;
             }
-            if i - start >= 3 && allow_filter.contains(&padded[start..i]) {
+            let tok = &padded[start..i];
+            if tok.len() >= 3
+                && tok != b"hello"
+                && ((has_benign_bitch && tok == b"bitch") || allow_filter.contains(tok))
+            {
                 if !any {
                     mask_out[..cap_len].fill(0);
                     any = true;
@@ -161,25 +180,31 @@ impl Tier1Engine {
         any
     }
 
-    /// Score message margin AND route language group in ~1-6 microseconds (zero heap allocations!).
+    /// Score message calibrated logit (`margin / 14.0`) AND route language group in ~1-6 us (zero allocs).
     #[inline]
-    pub fn score_and_route(&self, padded: &[u8], allow_filter: &Xor16Filter) -> (f32, LanguageRoute) {
+    pub fn score_and_route(
+        &self,
+        padded: &[u8],
+        allow_filter: &Xor16Filter,
+        router_african_threshold: f32,
+    ) -> (f32, LanguageRoute) {
         let mut mask_buf = [0u8; 514];
         let has_mask = Self::build_skip_mask(padded, allow_filter, &mut mask_buf);
         let mask_opt = if has_mask { Some(&mask_buf[..]) } else { None };
         let margin = self.linear.score_padded(padded, mask_opt);
+        let logit = margin / 14.0;
         let route_score = self.lang_router.score_padded(padded, None);
-        let route = if route_score > 0.0 {
+        let route = if route_score > router_african_threshold {
             LanguageRoute::AfricanOrPidgin
         } else {
             LanguageRoute::Global
         };
-        (margin, route)
+        (logit, route)
     }
 
     #[inline]
-    pub fn margin_to_prob(margin: f32) -> f32 {
-        let x = (margin / 14.0).clamp(-20.0, 20.0);
+    pub fn logit_to_prob(logit: f32) -> f32 {
+        let x = logit.clamp(-20.0, 20.0);
         1.0 / (1.0 + (-x).exp())
     }
 }

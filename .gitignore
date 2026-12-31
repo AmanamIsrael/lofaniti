@@ -3,6 +3,6 @@
 /datasets/raw
 /datasets/clean
 /models
-/scripts/libfast_feat.so
+/scripts/*.so
 __pycache__/
 *.pyc

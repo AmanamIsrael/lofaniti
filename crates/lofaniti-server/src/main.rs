@@ -21,10 +21,20 @@ struct Metrics {
     total_ns: AtomicU64,
 }
 
+fn read_hex4(chars: &mut std::str::Chars<'_>) -> Option<u16> {
+    let mut val = 0u16;
+    for _ in 0..4 {
+        let c = chars.next()?;
+        let d = c.to_digit(16)? as u16;
+        val = (val << 4) | d;
+    }
+    Some(val)
+}
+
 fn extract_text_from_body(body: &str) -> String {
     let trimmed = body.trim();
     if trimmed.starts_with('{') {
-        // Minimal fast JSON `"text":"..."` extractor (avoids heavy serde dependency)
+        // Zero-dep JSON `"text":"..."` extractor with full `\uXXXX` & UTF-16 surrogate pair support
         if let Some(pos) = trimmed.find("\"text\"") {
             let rest = &trimmed[pos + 6..];
             if let Some(colon) = rest.find(':') {
@@ -40,6 +50,31 @@ fn extract_text_from_body(body: &str) -> String {
                                 Some('t') => out.push('\t'),
                                 Some('"') => out.push('"'),
                                 Some('\\') => out.push('\\'),
+                                Some('/') => out.push('/'),
+                                Some('u') => {
+                                    if let Some(u1) = read_hex4(&mut chars) {
+                                        if (0xD800..=0xDBFF).contains(&u1) {
+                                            // High surrogate: decode following \uXXXX low surrogate
+                                            let mut peek = chars.clone();
+                                            if peek.next() == Some('\\') && peek.next() == Some('u') {
+                                                if let Some(u2) = read_hex4(&mut peek) {
+                                                    if (0xDC00..=0xDFFF).contains(&u2) {
+                                                        chars = peek;
+                                                        let cp = 0x10000
+                                                            + (((u1 as u32 - 0xD800) << 10)
+                                                                | (u2 as u32 - 0xDC00));
+                                                        if let Some(ch) = char::from_u32(cp) {
+                                                            out.push(ch);
+                                                        }
+                                                        continue;
+                                                    }
+                                                }
+                                            }
+                                        } else if let Some(ch) = char::from_u32(u1 as u32) {
+                                            out.push(ch);
+                                        }
+                                    }
+                                }
                                 Some(other) => out.push(other),
                                 None => break,
                             }
