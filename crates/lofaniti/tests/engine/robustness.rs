@@ -1,6 +1,6 @@
 //! Hostile input: odd Unicode, very long messages, and text made to be slow.
 
-use lofaniti::{Action, Moderator};
+use lofaniti::Action;
 use std::time::{Duration, Instant};
 
 /// A small repeatable random number generator (xorshift).
@@ -17,7 +17,7 @@ impl Random {
 
 #[test]
 fn any_text_gets_a_valid_verdict() {
-    let m = Moderator::embedded().unwrap();
+    let m = crate::default_moderator();
     let mut random = Random(0x10FA);
     // Ranges where case folding, decomposition or byte length surprise people.
     let ranges = [
@@ -52,7 +52,7 @@ fn any_text_gets_a_valid_verdict() {
 
 #[test]
 fn abuse_after_long_padding_is_found() {
-    let m = Moderator::embedded().unwrap();
+    let m = crate::default_moderator();
     for padding in ["hello there my friend. ", "İ", "ﷺ ", "\u{200B}", "a\u{301}", "😀", "\n", "好", ". ", "x "] {
         for size in [100, 5_000, 60_000] {
             let text = padding.repeat(size / padding.len()) + " you are a fucking idiot";
@@ -64,7 +64,7 @@ fn abuse_after_long_padding_is_found() {
 /// 64 KB is the largest message that the server accepts. Time must grow with length, not with its square.
 #[test]
 fn no_message_is_slow() {
-    let m = Moderator::embedded().unwrap();
+    let m = crate::default_moderator();
     for part in [
         "a ",
         "f ",

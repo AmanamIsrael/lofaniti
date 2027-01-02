@@ -4,9 +4,12 @@
 //! 20 other languages.
 //!
 //! ```
+//! # #[cfg(feature = "embed-weights")]
+//! # {
 //! let moderator = lofaniti::Moderator::embedded().unwrap();
 //! assert!(moderator.check("thunder fire your papa").is_profane);
 //! assert!(!moderator.check("How far my guy, no wahala").is_profane);
+//! # }
 //! ```
 //!
 //! A message goes through these steps:

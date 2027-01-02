@@ -3,7 +3,7 @@
 use lofaniti::{Config, Moderator, Tier};
 
 fn mod_default() -> Moderator {
-    Moderator::embedded().expect("load embedded weights")
+    crate::default_moderator()
 }
 
 #[test]
@@ -571,7 +571,7 @@ fn test_custom_allowlist_and_word_bounded_blocklist() {
     cfg.extra_allowlist.insert("boobs".to_string());
     cfg.extra_blocklist.push("SPAM-BOT".to_string());
     cfg.extra_blocklist.push("cat".to_string());
-    let m = Moderator::embedded_with_config(cfg).expect("load embedded weights");
+    let m = crate::moderator(cfg).expect("load weights");
 
     // extra_allowlist must hold across Tier 0 word, phrase, spaced, phonetic, AND Tier 1!
     for allowed in

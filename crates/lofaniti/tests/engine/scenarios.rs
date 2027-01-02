@@ -1,7 +1,7 @@
 //! Error budgets on `tests/scenarios/`. A change that blocks more ordinary messages, or misses more
 //! abuse, fails here. Lower a budget when the engine gets better. Do not raise one without a reason.
 
-use lofaniti::{Action, Moderator};
+use lofaniti::Action;
 
 fn scenarios(tsv: &str) -> Vec<(&str, String)> {
     let lines = tsv.lines().filter(|l| !l.is_empty() && !l.starts_with('#'));
@@ -24,7 +24,7 @@ fn unescape(text: &str) -> String {
 
 /// Messages of `tsv` that the engine gets wrong, as `category: message`.
 fn wrong(tsv: &str, blocked_is_wrong: bool) -> (Vec<String>, usize) {
-    let engine = Moderator::embedded().unwrap();
+    let engine = crate::default_moderator();
     let all = scenarios(tsv);
     let wrong = all.iter().filter(|(_, text)| (engine.check(text).action == Action::Block) == blocked_is_wrong);
     (wrong.map(|(kind, text)| format!("{kind}: {text}")).collect(), all.len())
