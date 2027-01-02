@@ -83,6 +83,15 @@ impl Moderator {
         router: Cow<'static, [u8]>,
         config: Config,
     ) -> Result<Self, String> {
+        if !(0.0..=1.0).contains(&config.flag_threshold)
+            || !(0.0..=1.0).contains(&config.block_threshold)
+            || config.flag_threshold > config.block_threshold
+        {
+            return Err(format!(
+                "invalid thresholds: flag_threshold ({}) and block_threshold ({}) must be in 0.0..=1.0 with flag <= block",
+                config.flag_threshold, config.block_threshold
+            ));
+        }
         let mut tier0 = Tier0Engine::from_terms(terms)?;
         let (mut allow, mut block) = (Phrases::default(), Blocklist::default());
         for term in config.extra_allowlist.iter().chain(&config.extra_blocklist) {

@@ -85,12 +85,28 @@ fn fold_unicode(input: &str, out: &mut String) {
 
 fn decode_html_entity(s: &str) -> Option<(char, usize)> {
     let body = s.strip_prefix("&#")?;
-    let semi = body.as_bytes().iter().take(8).position(|&b| b == b';')?;
+    let semi = body.as_bytes().iter().take(24).position(|&b| b == b';')?;
     let digits = &body[..semi];
     let code = if let Some(hex) = digits.strip_prefix('x').or_else(|| digits.strip_prefix('X')) {
-        u32::from_str_radix(hex, 16).ok()?
+        if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let trimmed = hex.trim_start_matches('0');
+        if trimmed.is_empty() {
+            0
+        } else {
+            u32::from_str_radix(trimmed, 16).ok()?
+        }
     } else {
-        digits.parse::<u32>().ok()?
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let trimmed = digits.trim_start_matches('0');
+        if trimmed.is_empty() {
+            0
+        } else {
+            trimmed.parse::<u32>().ok()?
+        }
     };
     let ch = char::from_u32(code).filter(|c| !c.is_control())?;
     Some((ch, 2 + semi + 1))

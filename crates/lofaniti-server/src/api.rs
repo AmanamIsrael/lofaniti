@@ -47,6 +47,9 @@ pub fn router(moderator: Moderator, preset: &'static str, api_key: Option<String
         .route("/metrics", get(metrics))
         .route("/v1/check", post(check))
         .route("/v1/batch", post(batch))
+        .method_not_allowed_fallback(|| async {
+            Failure(StatusCode::METHOD_NOT_ALLOWED, "method not allowed; see GET /openapi.json".into())
+        })
         .fallback(|| async { Failure(StatusCode::NOT_FOUND, "not found; see GET /openapi.json".into()) })
         .layer(from_fn_with_state(app.clone(), gate))
         .with_state(app)
@@ -157,16 +160,17 @@ struct BatchBody {
 
 /// JSON must be valid. A body that we cannot read must never come back as `allow`.
 fn message_in(body: &str, content_type: &str) -> Result<String, Failure> {
+    let media_type = content_type.split(';').next().unwrap_or("").trim();
+    if media_type == "text/plain" {
+        return Ok(body.to_string());
+    }
     let looks_like_json = body.trim_start().starts_with('{');
     if !looks_like_json && !content_type.contains("json") {
         return Ok(body.to_string());
     }
-    match serde_json::from_str::<CheckBody>(body) {
-        Ok(b) => Ok(b.text.0),
-        // A chat message may start with a brace.
-        Err(_) if content_type.starts_with("text/plain") => Ok(body.to_string()),
-        Err(e) => Err(bad_request(format!("expected {{\"text\": \"...\"}}: {e}"))),
-    }
+    serde_json::from_str::<CheckBody>(body)
+        .map(|b| b.text.0)
+        .map_err(|e| bad_request(format!("expected {{\"text\": \"...\"}}: {e}")))
 }
 
 fn messages_in(body: &str) -> Result<Vec<Text>, Failure> {
@@ -251,9 +255,15 @@ async fn metrics(State(app): State<Arc<App>>) -> Response {
     let [requests, blocked, flagged, ns] =
         [&app.requests, &app.blocked, &app.flagged, &app.total_ns].map(|m| m.load(Relaxed));
     let body = format!(
-        "# TYPE lofaniti_requests_total counter\nlofaniti_requests_total {requests}\n\
+        "# HELP lofaniti_requests_total Total messages checked.\n\
+         # TYPE lofaniti_requests_total counter\nlofaniti_requests_total {requests}\n\
+         # HELP lofaniti_blocked_total Total messages blocked.\n\
          # TYPE lofaniti_blocked_total counter\nlofaniti_blocked_total {blocked}\n\
+         # HELP lofaniti_flagged_total Total messages flagged.\n\
          # TYPE lofaniti_flagged_total counter\nlofaniti_flagged_total {flagged}\n\
+         # HELP lofaniti_latency_ns_sum Cumulative engine check latency in nanoseconds.\n\
+         # TYPE lofaniti_latency_ns_sum counter\nlofaniti_latency_ns_sum {ns}\n\
+         # HELP lofaniti_avg_latency_ns Mean engine check latency since startup in nanoseconds.\n\
          # TYPE lofaniti_avg_latency_ns gauge\nlofaniti_avg_latency_ns {}\n",
         ns.checked_div(requests).unwrap_or(0)
     );
