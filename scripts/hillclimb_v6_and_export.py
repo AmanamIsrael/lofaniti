@@ -33,6 +33,17 @@ from huggingface_hub import hf_hub_download
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+
+# Ensure v6 C feature extractor is compiled BEFORE importing hillclimb_v2/v3/v4!
+_so_path = os.path.join(ROOT, "scripts", "libfast_feat.so")
+if not os.path.exists(_so_path):
+    import subprocess
+    subprocess.run(
+        ["gcc", "-O3", "-march=native", "-shared", "-fPIC",
+         os.path.join(ROOT, "scripts", "fast_feat.c"), "-o", _so_path],
+        check=True,
+    )
+
 from bench.eval_suite import (
     EvalSuite, CLEAN, BASELINES, balanced_metrics,
     PHONETIC_EVASIONS, VIOLENCE_CONTEXT_CLEAN, VIOLENCE_CONTEXT_TOXIC,
@@ -56,15 +67,6 @@ from scripts.hillclimb_v5_and_export import (
 WEIGHTS_DIR = os.path.join(ROOT, "weights")
 os.makedirs(WEIGHTS_DIR, exist_ok=True)
 
-# Load (or auto-compile on fresh clone) v6 C feature extractor
-_so_path = os.path.join(ROOT, "scripts", "libfast_feat.so")
-if not os.path.exists(_so_path):
-    import subprocess
-    subprocess.run(
-        ["gcc", "-O3", "-march=native", "-shared", "-fPIC",
-         os.path.join(ROOT, "scripts", "fast_feat.c"), "-o", _so_path],
-        check=True,
-    )
 _lib = ctypes.CDLL(_so_path)
 _lib.extract_features_c.argtypes = [
     ctypes.c_char_p, ctypes.c_int32, ctypes.c_char_p,
