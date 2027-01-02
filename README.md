@@ -13,9 +13,9 @@
 
 - **It knows Nigerian chat.** It blocks `thunder fire your papa` and `4sh@wo`. It allows `no wahala`, `sapa` and `Niger State`.
 - **It sees through disguises.** `f u c k`, `f***`, `sh1t`, `fu𝐜k`, Cyrillic lookalikes, invisible characters, stretched words and spelling by ear (`sok ma dik`) all count.
-- **It leaves ordinary messages alone.** It blocks 0.1% of everyday requests in 13 languages, and 0.1% of African news headlines.
-- **It is fast.** A short Pidgin message takes about 1.7 µs on one core of an Apple M3 Pro. A 64 KB message takes less than 10 ms.
-- **It is small and private.** The word lists and the model are 1.1 MB, inside the binary. Messages never leave your machine.
+- **It leaves ordinary messages alone.** It blocks 0.05% of everyday requests in 13 languages, and 0.15% of African news headlines.
+- **It is fast.** A short Pidgin message takes about 2 µs on one core of an Apple M3 Pro, and multi-threaded throughput exceeds 4M messages/sec. A 64 KB message takes less than 10 ms.
+- **It is small and private.** The word lists and the model are 2.1 MB, inside the binary. Messages never leave your machine.
 
 ## What it does
 
@@ -115,22 +115,22 @@ For the server, set `LOFANITI_PRESET`, `LOFANITI_ALLOWLIST` and `LOFANITI_BLOCKL
 
 ## Accuracy
 
-Measured with the `balanced` preset on test data that the model never saw. [baselines/v6_results.json](baselines/v6_results.json) has the result for each language.
+Measured with the `balanced` preset on test data that the model never saw. [baselines/v7_results.json](baselines/v7_results.json) has the result for each language.
 
 | Test | Result |
 |---|---|
-| Abusive messages, mean of 20 languages | 61.3% blocked, 75.6% blocked or flagged |
-| Clean messages from the same hard datasets | 5.6% blocked, 12.7% blocked or flagged |
-| Nigerian Pidgin: abusive / clean messages | 57.9% / 11.6% blocked |
-| English comments (Jigsaw): abusive / clean | 87.3% / 2.8% blocked |
-| Ordinary encyclopedia sentences, 18 languages | 0.9% blocked |
-| Positive and neutral Pidgin tweets | 4.3% blocked |
-| One abusive message hidden in 1 KB of clean text | 47.8% blocked (0.6% without it) |
+| Abusive messages, mean of 20 languages | 64.0% blocked, 78.0% blocked or flagged |
+| Clean messages from the same hard datasets | 4.7% blocked, 11.2% blocked or flagged |
+| Nigerian Pidgin: abusive / clean messages | 57.9% / 10.5% blocked (0.821 AUC) |
+| English comments (Jigsaw): abusive / clean | 82.2% / 2.7% blocked |
+| Ordinary encyclopedia sentences, 18 languages | 0.5% blocked |
+| Positive and neutral Pidgin tweets | 3.8% blocked |
+| One abusive message hidden in 1 KB of clean text | 46.7% blocked (0.8% without it) |
 
 ## Known limits
 
-- **It misses about one abusive message in four.** Use `flag` and user reports as well. Do not use it as your only protection.
-- **Threats and hate without rude words are hard.** It blocks 42% of the direct threats in HateCheck, and 15% of the implied insults.
+- **It misses about one abusive message in five.** Use `flag` and user reports as well. Do not use it as your only protection.
+- **Threats and hate without rude words are hard.** It blocks 37% of the direct threats in HateCheck, and 7% of the implied insults.
 - **It cannot always tell a quote from an attack.** `He called me a ...` flags. Longer replies that quote abuse in order to criticise it often block.
 - **Languages differ.** English, French and Russian are the best. Chinese, Hinglish and Pidgin are the weakest.
 - **Abuse can hide in long text.** See the last line of the table above.

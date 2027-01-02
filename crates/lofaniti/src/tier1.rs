@@ -16,20 +16,63 @@ const WINDOW: usize = 192;
 const BLOCK: usize = 64;
 const MIN_FEATURES: i32 = 4;
 /// Shrinks the score of very short messages, which have little evidence.
-const DAMPING: f32 = 24.0;
+const DAMPING: f32 = 16.0;
+/// Bit flag in the header's `bits` field indicating signed-square-root int8 quantization.
+const SQRT_QUANT_FLAG: u32 = 1 << 31;
+const SQRT_LUT_SCALE: f32 = 4096.0;
+
+#[inline]
+fn is_cjk_like(c: char) -> bool {
+    matches!(c as u32, 0x0E00..=0x0E7F | 0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7A3)
+}
+
+#[inline]
+fn step_bytes(mut h: u64, bytes: &[u8]) -> u64 {
+    for &b in bytes {
+        h = step(h, b);
+    }
+    h
+}
 
 /// Calls `f(byte position, hash, weight)` for each feature of the message.
 #[inline]
 pub fn for_each_feature(s: &Scratch, mut f: impl FnMut(usize, u64, i32)) {
-    // Words, neighbours, and pairs with one word between them.
     let (mut prev, mut prev2) = (None, None);
     for t in &s.tokens {
         if t.exempt {
             (prev, prev2) = (None, None);
             continue;
         }
-        let word = finish(s.norm[t.start..t.end].iter().fold(start(1), |h, &b| step(h, b)));
-        f(t.start, word, 1);
+        let bytes = &s.norm[t.start..t.end];
+        let allow_ngrams = t.class != Some(Class::Allow);
+        if bytes.is_ascii() {
+            let word = finish(step_bytes(start(1), bytes));
+            f(t.start, word, 2);
+            if let Some(p) = prev {
+                f(t.start, pair(p, word, false), 2);
+            }
+            if let Some(p) = prev2 {
+                f(t.start, pair(p, word, true), 2);
+            }
+            (prev2, prev) = (prev, Some(word));
+            if allow_ngrams {
+                ascii_word_ngrams(bytes, t.start, &mut f);
+            }
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            (prev, prev2) = (None, None);
+            continue;
+        };
+        if text.chars().any(is_cjk_like) {
+            (prev, prev2) = (None, None);
+            if allow_ngrams {
+                cjk_ngrams(text, t.start, &mut f);
+            }
+            continue;
+        }
+        let word = finish(step_bytes(start(1), bytes));
+        f(t.start, word, 2);
         if let Some(p) = prev {
             f(t.start, pair(p, word, false), 2);
         }
@@ -37,66 +80,132 @@ pub fn for_each_feature(s: &Scratch, mut f: impl FnMut(usize, u64, i32)) {
             f(t.start, pair(p, word, true), 2);
         }
         (prev2, prev) = (prev, Some(word));
+        if allow_ngrams {
+            unicode_word_ngrams(text, t.start, &mut f);
+        }
     }
-    // Byte n-grams, except where they touch a harmless lookalike or an exempt word.
-    let mut from = 0;
-    for t in s.tokens.iter().filter(|t| t.exempt || t.class == Some(Class::Allow)) {
-        ngrams(&s.norm, from, t.start, &mut f);
-        from = t.end;
-    }
-    ngrams(&s.norm, from, s.norm.len(), &mut f);
 }
 
+/// Within-word 3..=5 char n-grams with virtual space boundaries (`" word "`).
 #[inline]
-fn ngrams(norm: &[u8], from: usize, to: usize, f: &mut impl FnMut(usize, u64, i32)) {
-    for at in from..to {
-        let text = &norm[at..to.min(at + 9)];
-        if text.len() < 3 {
+fn ascii_word_ngrams(word: &[u8], base: usize, f: &mut impl FnMut(usize, u64, i32)) {
+    let len = word.len();
+    // Padded length is `len + 2`: index 0 is leading ' ', 1..=len is word, len+1 is trailing ' '.
+    let plen = len + 2;
+    let byte_at = |idx: usize| if idx == 0 || idx == len + 1 { b' ' } else { word[idx - 1] };
+    for i in 0..plen {
+        let max_n = (plen - i).min(5);
+        if max_n < 3 {
             break;
         }
         let mut h = start(3);
-        for (n, &b) in text.iter().enumerate() {
-            h = step(h, b);
-            // Three characters of Chinese, Hindi or Amharic take nine bytes.
-            if (2..6).contains(&n) || (n == 8 && text[0] >= 0xC0) {
+        let at = base + i.saturating_sub(1).min(len.saturating_sub(1));
+        for n in 0..max_n {
+            h = step(h, byte_at(i + n));
+            if n >= 2 {
                 f(at, finish(h), 1);
             }
-            if n == 5 && text[0] < 0xC0 {
-                break;
+        }
+    }
+}
+
+/// Space-less scripts (Chinese, Japanese, Thai, Korean): char-aligned 1..=3 char n-grams.
+#[inline]
+fn cjk_ngrams(text: &str, base: usize, f: &mut impl FnMut(usize, u64, i32)) {
+    for (rel_at, _) in text.char_indices() {
+        let at = base + rel_at;
+        let rest = &text[rel_at..];
+        let mut h = start(4);
+        for (k, (ci, ch)) in rest.char_indices().take(3).enumerate() {
+            let cb = &rest.as_bytes()[ci..ci + ch.len_utf8()];
+            h = step_bytes(h, cb);
+            f(at, finish(h), if k == 0 { 1 } else { 2 });
+        }
+    }
+}
+
+/// Space-separated non-ASCII scripts (Arabic, Hebrew, Cyrillic, Hindi, Amharic): char-aligned 2..=5 `char_wb`.
+#[inline]
+fn unicode_word_ngrams(text: &str, base: usize, f: &mut impl FnMut(usize, u64, i32)) {
+    // Emit leading space + 1..4 chars (n = 2..=5).
+    {
+        let mut h = step(start(3), b' ');
+        for (k, (ci, ch)) in text.char_indices().take(4).enumerate() {
+            h = step_bytes(h, &text.as_bytes()[ci..ci + ch.len_utf8()]);
+            if k >= 1 {
+                f(base, finish(h), 1);
             }
+        }
+    }
+    // Emit interior and trailing-space n-grams (2..=5 chars).
+    for (rel_at, _) in text.char_indices() {
+        let at = base + rel_at;
+        let rest = &text[rel_at..];
+        let mut h = start(3);
+        let mut count = 0usize;
+        for (ci, ch) in rest.char_indices().take(5) {
+            h = step_bytes(h, &rest.as_bytes()[ci..ci + ch.len_utf8()]);
+            count += 1;
+            if count >= 2 {
+                f(at, finish(h), 1);
+            }
+        }
+        if count < 5 {
+            // Trailing space boundary completes n-gram of length `count + 1` (in 2..=5).
+            h = step(h, b' ');
+            f(at, finish(h), 1);
         }
     }
 }
 
 /// `[bits: u32][scale: f32][bias: f32][weights: i8 * 2^bits]`, little-endian.
+/// If bit 31 of `bits` is set, weights use signed-square-root quantization with `scale = max|w|`.
 #[derive(Clone, Debug)]
 struct Linear {
     shift: u32,
     scale: f32,
     bias: f32,
+    lut: [i32; 256],
     weights: Cow<'static, [u8]>,
 }
 
 impl Linear {
     fn from_bytes(data: Cow<'static, [u8]>) -> Result<Self, String> {
         let word = |i: usize| data.get(i * 4..i * 4 + 4).map(|b| b.try_into().expect("four bytes"));
-        let (Some(bits), Some(scale), Some(bias)) = (word(0), word(1), word(2)) else {
+        let (Some(bits_raw), Some(scale_raw), Some(bias)) = (word(0), word(1), word(2)) else {
             return Err("model file is too short".into());
         };
-        let (bits, scale, bias) = (u32::from_le_bytes(bits), f32::from_le_bytes(scale), f32::from_le_bytes(bias));
+        let (bits_raw, scale_raw, bias) =
+            (u32::from_le_bytes(bits_raw), f32::from_le_bytes(scale_raw), f32::from_le_bytes(bias));
+        let sqrt_quant = (bits_raw & SQRT_QUANT_FLAG) != 0;
+        let bits = bits_raw & !SQRT_QUANT_FLAG;
         if !(8..=24).contains(&bits) || data.len() != 12 + (1 << bits) {
             return Err(format!("model file has {} bytes, which does not fit {bits} bits", data.len()));
         }
+        let mut lut = [0i32; 256];
+        let scale = if sqrt_quant {
+            for (b, slot) in lut.iter_mut().enumerate() {
+                let q = b as u8 as i8 as f32;
+                let norm = q / 127.0;
+                *slot = (q.signum() * norm * norm * SQRT_LUT_SCALE).round() as i32;
+            }
+            scale_raw / SQRT_LUT_SCALE
+        } else {
+            for (b, slot) in lut.iter_mut().enumerate() {
+                *slot = b as u8 as i8 as i32;
+            }
+            scale_raw
+        };
         let weights = match data {
             Cow::Borrowed(d) => Cow::Borrowed(&d[12..]),
             Cow::Owned(mut d) => Cow::Owned(d.split_off(12)),
         };
-        Ok(Self { shift: 64 - bits, scale, bias, weights })
+        Ok(Self { shift: 64 - bits, scale, bias, lut, weights })
     }
 
     #[inline(always)]
     fn weight(&self, hash: u64) -> i32 {
-        self.weights[(hash >> self.shift) as usize] as i8 as i32
+        self.lut[self.weights[(hash >> self.shift) as usize] as usize]
     }
 
     fn logit(&self, sum: Sum) -> f32 {
@@ -106,14 +215,14 @@ impl Linear {
 
 #[derive(Clone, Copy, Default)]
 struct Sum {
-    total: i32,
+    total: i64,
     count: i32,
 }
 
 impl Sum {
     #[inline(always)]
     fn add(&mut self, weight: i32, times: i32) {
-        self.total += weight * times;
+        self.total += weight as i64 * times as i64;
         self.count += times;
     }
 }
@@ -151,12 +260,14 @@ impl Tier1Engine {
         });
 
         let size = (WINDOW / BLOCK).min(blocks.len());
+        let n_windows = blocks.len().saturating_sub(size) + 1;
         let worst = blocks
             .windows(size)
             .map(|w| w.iter().fold(Sum::default(), |a, b| Sum { total: a.total + b.total, count: a.count + b.count }))
             .filter(|sum| sum.count >= MIN_FEATURES)
             .map(|sum| self.toxicity.logit(sum))
             .fold(f32::NEG_INFINITY, f32::max);
+        let worst = if n_windows > 1 { worst - 0.08 * (n_windows as f32).ln() } else { worst };
         let route =
             if self.router.logit(language) > 0.0 { LanguageRoute::AfricanOrPidgin } else { LanguageRoute::Global };
         (worst.max(-20.0), route)

@@ -1,6 +1,6 @@
 # lofaniti
 
-> Profanity and abuse moderation in Rust for Nigerian Pidgin, English and 18 other languages. Runs on CPU in microseconds. The weights (1.1 MB) are inside the binary.
+> Profanity and abuse moderation in Rust for Nigerian Pidgin, English and 18 other languages. Runs on CPU in microseconds. The weights (2.1 MB) are inside the binary.
 
 ## Run with Docker
 docker compose up -d

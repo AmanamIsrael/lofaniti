@@ -206,7 +206,7 @@ impl Tier0Engine {
         let norm = norm.trim();
         if word_spans(norm.as_bytes()).nth(1).is_some() {
             self.phrases.insert(norm, (norm.to_string(), class));
-        } else if is_part(norm) {
+        } else if is_part(norm) && class != Class::Allow {
             self.parts.insert(norm.as_bytes(), class);
         } else {
             // A word on both lists is allowed: `k1ke` is a slur, but Kike is a name.
@@ -273,7 +273,13 @@ impl Tier0Engine {
                 continue;
             }
             let word = s.word(i);
-            if word.len() < 3 || token.class == Some(Class::Allow) {
+            if word.len() < 3 {
+                continue;
+            }
+            if token.class == Some(Class::Allow) {
+                if is_harmless(s, i, 1, std::str::from_utf8(word).unwrap_or("")) {
+                    s.tokens[i].exempt = true;
+                }
                 continue;
             }
             let Some((tier, class)) = self.judge_word(word, token.class) else { continue };
@@ -309,7 +315,7 @@ impl Tier0Engine {
             return self.look_up(&latin).filter(|c| *c != Class::Allow).map(|c| (Tier::Tier0Obfuscation, c));
         }
         if word.len() >= 5 {
-            return self.parts.find(word).max().map(|c| (Tier::Tier0Word, *c));
+            return self.parts.find(word).copied().filter(|c| *c != Class::Allow).max().map(|c| (Tier::Tier0Word, c));
         }
         None
     }
@@ -342,7 +348,7 @@ impl Tier0Engine {
                     None
                 };
                 if let Some((word, class)) = hit {
-                    found.add(Tier::Tier0Obfuscation, class, &word, false)?;
+                    found.add(Tier::Tier0Obfuscation, class, &word, is_quoted(s, i))?;
                     s.tokens[i..end].iter_mut().for_each(|t| t.exempt = true);
                 }
             }
@@ -409,7 +415,10 @@ impl Tier0Engine {
                         | '`'
                 )
         };
+        let mut pos = 0;
         for chunk in s.folded.split(splits) {
+            let chunk_start = pos;
+            pos += chunk.len() + s.folded[pos + chunk.len()..].chars().next().map_or(0, char::len_utf8);
             let odd = |b: u8| !b.is_ascii_alphabetic() && b < 0x80;
             if chunk.len() < 3 || chunk.len() > 48 || !chunk.bytes().any(odd) || !chunk.bytes().any(|b| !odd(b)) {
                 continue;
@@ -422,7 +431,8 @@ impl Tier0Engine {
             }
             let hit = self.look_up_symbols(word).or_else(|| self.look_up_mask(word));
             if let Some((word, class)) = hit {
-                found.add(Tier::Tier0Obfuscation, class, &word, false)?;
+                let quoted = is_quoted_folded(&s.folded[..chunk_start]);
+                found.add(Tier::Tier0Obfuscation, class, &word, quoted)?;
                 let norm = normalize(chunk);
                 exempt.extend(word_spans(norm.as_bytes()).map(|(a, b)| norm.as_bytes()[a..b].to_vec()));
             }
@@ -500,10 +510,29 @@ fn is_quoted(s: &Scratch, i: usize) -> bool {
         .map(|t| &s.norm[t.start..t.end])
         .skip_while(|w| matches!(*w, b"a" | b"an" | b"the"))
         .collect();
+    is_quoted_words(&before)
+}
+
+fn is_quoted_folded(prefix: &str) -> bool {
+    let mut words: Vec<Vec<u8>> = prefix
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .rev()
+        .take(6)
+        .map(|w| w.to_ascii_lowercase().into_bytes())
+        .collect();
+    let start = words.iter().position(|w| !matches!(w.as_slice(), b"a" | b"an" | b"the")).unwrap_or(words.len());
+    words.drain(..start);
+    let refs: Vec<&[u8]> = words.iter().map(Vec::as_slice).collect();
+    is_quoted_words(&refs)
+}
+
+fn is_quoted_words(before: &[&[u8]]) -> bool {
     match before.first().copied() {
         Some(
-            b"word" | b"words" | b"term" | b"slur" | b"insult" | b"phrase" | b"say" | b"says" | b"saying" | b"wrote"
-            | b"shouted" | b"shouting" | b"yelled" | b"yelling" | b"screamed" | b"screaming" | b"painted" | b"typed",
+            b"word" | b"words" | b"term" | b"slur" | b"insult" | b"phrase" | b"say" | b"says" | b"said" | b"saying"
+            | b"wrote" | b"shouted" | b"shouting" | b"yelled" | b"yelling" | b"screamed" | b"screaming" | b"painted"
+            | b"typed",
         ) => return true,
         None => return false,
         _ => {}

@@ -132,6 +132,7 @@ allow	cruise
 allow	cucumber
 allow	cumbersome
 allow	cuphead
+allow	dambazau
 allow	dambose
 allow	danfo
 allow	dastard
@@ -156,6 +157,7 @@ allow	document
 allow	documentary
 allow	documents
 allow	doings
+allow	doncic
 allow	drape
 allow	duckboat
 allow	dulling
@@ -338,6 +340,8 @@ allow	shell
 allow	shellfish
 allow	shift
 allow	shiitake
+allow	shiite
+allow	shiites
 allow	shirt
 allow	shitake
 allow	shitij
@@ -1032,7 +1036,6 @@ severe	fingering her
 severe	fingering you
 severe	fisse
 severe	fissehår
-severe	fite
 severe	fitte
 severe	fiut
 severe	fker
@@ -1192,7 +1195,6 @@ severe	hevonpaska
 severe	hevonperse
 severe	hevonvittu
 severe	hevonvitunperse
-severe	higer
 severe	higg3r
 severe	higga
 severe	higger
@@ -1628,7 +1630,6 @@ severe	nignigs
 severe	nignog
 severe	nigre
 severe	niguh
-severe	niker
 severe	nikk3r
 severe	nikkas
 severe	nikker

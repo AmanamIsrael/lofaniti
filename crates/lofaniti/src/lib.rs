@@ -12,7 +12,7 @@
 //! A message goes through these steps:
 //! 1. The normalizer removes accents, styled letters, invisible characters and leetspeak.
 //! 2. Tier 0 looks for listed words and phrases, and for the usual ways to hide them.
-//! 3. Tier 1, a 1 MB linear model, scores the whole message.
+//! 3. Tier 1, a 2 MB linear model, scores the whole message.
 
 #![forbid(unsafe_code)]
 

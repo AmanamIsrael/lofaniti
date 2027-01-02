@@ -597,6 +597,38 @@ fn test_custom_allowlist_and_word_bounded_blocklist() {
 }
 
 #[test]
+fn test_quoted_and_benign_misspellings() {
+    let m = mod_default();
+    for good in [
+        "fite me in chess",
+        "that score is higer than before",
+        "niker shoes",
+        "Shiite Muslims gathered peacefully in Kano",
+        "General Dambazau visited Abuja for the security summit",
+        "Luka Doncic scored 40 points last night",
+        "Der Lehrer ist dick und sehr nett",
+        "Dick Van Dyke was in Mary Poppins",
+    ] {
+        let v = m.check(good);
+        assert!(!v.is_profane, "unexpected FP for {:?}: {:?}", good, v);
+    }
+    for quoted in [
+        "He said fuck during the broadcast",
+        "He called me a b*tch at work",
+        "Someone wrote f*** on the wall",
+        "Someone wrote f u c k on the board",
+    ] {
+        let v = m.check(quoted);
+        assert_ne!(v.action, lofaniti::Action::Block, "expected quoted not to block {:?}: {:?}", quoted, v);
+    }
+    // Direct insults and HTML/hashtag evasions still block
+    assert!(m.check("I called you a b*tch").is_profane);
+    assert!(m.check("you are a f***ing idiot").is_profane);
+    assert!(m.check("f&#117;ck you").is_profane);
+    assert!(m.check("#KillAllMuslims").is_profane);
+}
+
+#[test]
 fn test_send_sync_thread_safety() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Moderator>();
