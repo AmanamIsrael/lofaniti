@@ -121,14 +121,55 @@ impl SparseInt8Linear {
             }
         }
 
-        // 3. Non-ASCII 9-byte n-grams (captures 3-char CJK/Devanagari/Amharic phrases at 0 cost on ASCII)
-        if has_non_ascii && cap_len >= 9 {
-            for j in 1..=(end.saturating_sub(9)) {
+        // 3. Non-ASCII 9-byte n-grams + v6 CJK/Japanese char unigrams, 2x char bigrams & 2x skip-1 char bigrams
+        if has_non_ascii {
+            if cap_len >= 9 {
+                for j in 1..=(end.saturating_sub(9)) {
+                    let b0 = slice[j];
+                    if b0 >= 0x80 && (b0 & 0xC0) != 0x80 {
+                        let idx = (fx_hash_fast(&slice[j..j + 9], 9) >> self.shift) as usize;
+                        acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
+                        n_feats += 1;
+                    }
+                }
+            }
+            let mut c_prev = 0u8;
+            let mut cprev1 = 0u64;
+            let mut cprev2 = 0u64;
+            let mut j = 1usize;
+            while j + 2 < end {
                 let b0 = slice[j];
-                if b0 >= 0x80 && (b0 & 0xC0) != 0x80 {
-                    let idx = (fx_hash_fast(&slice[j..j + 9], 9) >> self.shift) as usize;
+                if (0xE3..=0xE9).contains(&b0)
+                    && (slice[j + 1] & 0xC0) == 0x80
+                    && (slice[j + 2] & 0xC0) == 0x80
+                {
+                    let hc = fx_hash_fast(&slice[j..j + 3], 11);
+                    let idx = (hc >> self.shift) as usize;
                     acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
                     n_feats += 1;
+                    if c_prev >= 1 {
+                        let hb = mix_bigram(cprev1, hc);
+                        let bidx = (hb >> self.shift) as usize;
+                        acc += 2 * (unsafe { *self.weights.get_unchecked(bidx) } as i32);
+                        n_feats += 2;
+                    }
+                    if c_prev >= 2 {
+                        let hs = mix_skip_bigram(cprev2, hc);
+                        let sidx = (hs >> self.shift) as usize;
+                        acc += 2 * (unsafe { *self.weights.get_unchecked(sidx) } as i32);
+                        n_feats += 2;
+                    }
+                    cprev2 = cprev1;
+                    cprev1 = hc;
+                    if c_prev < 2 {
+                        c_prev += 1;
+                    }
+                    j += 3;
+                } else {
+                    if matches!(b0, b' ' | b'\n' | b'.' | b',' | b'!' | b'?') {
+                        c_prev = 0;
+                    }
+                    j += 1;
                 }
             }
         }

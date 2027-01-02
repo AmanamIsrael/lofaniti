@@ -1,9 +1,15 @@
 Cp m prk
 St T fk up
 Tnd f y
+Tnd f y m
+Tnd f y p
 Tnd f yr p
+Tnd fr y m
+Tnd fr y p
 Tnd fr yr m
 Tndr fr y
+Tndr fr y m
+Tndr fr y p
 Tndr fr yr m
 Tndr fr yr p
 bC as
@@ -15,11 +21,15 @@ end yr lf
 end yrslf
 et m as
 et m ps
+et m t
 fk of
+fk y m
+fk y p
 fk yr m
 fk yr mTr
 fk yr p
 fng hr
+fng y
 fngr hr
 fngr y
 fngrng y
@@ -50,6 +60,7 @@ sk m dk
 sk m k
 sk m nts
 sk m prk
+sk y m
 sn of a bC
 yr m d md
 yr m n aSw

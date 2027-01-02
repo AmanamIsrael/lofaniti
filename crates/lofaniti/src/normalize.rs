@@ -62,10 +62,10 @@ pub fn normalize_into(input: &str, out: &mut [u8]) -> usize {
 
     for ch in input.chars() {
         let cp = ch as u32;
-        // Strip zero-width, directional marks, soft hyphen, combining grapheme joiner
+        // Strip zero-width, directional marks, soft hyphen, combining grapheme joiner, Arabic tatweel
         if matches!(
             cp,
-            0x200B..=0x200F | 0x202A..=0x202E | 0x2060 | 0xFEFF | 0x00AD | 0x034F
+            0x200B..=0x200F | 0x202A..=0x202E | 0x2060 | 0xFEFF | 0x00AD | 0x034F | 0x0640
         ) {
             continue;
         }
@@ -112,8 +112,13 @@ pub fn normalize_into(input: &str, out: &mut [u8]) -> usize {
         };
 
         for lc in folded.to_lowercase() {
-            let mapped = if has_latin {
-                match lc {
+            let mapped = match lc {
+                // Arabic / Persian orthographic unification (alef variants, taa marbuta, alef maksura, kaf/yeh)
+                '\u{0622}' | '\u{0623}' | '\u{0625}' | '\u{0671}' => '\u{0627}',
+                '\u{0629}' => '\u{0647}',
+                '\u{0649}' | '\u{06CC}' => '\u{064A}',
+                '\u{06A9}' => '\u{0643}',
+                _ if has_latin => match lc {
                     '\u{0430}' | '\u{03B1}' | '@' | '4' => 'a',
                     '\u{0435}' | '\u{03B5}' | '3' => 'e',
                     '\u{043E}' | '\u{03BF}' | '0' => 'o',
@@ -137,9 +142,8 @@ pub fn normalize_into(input: &str, out: &mut [u8]) -> usize {
                     'ñ' => 'n',
                     'ç' => 'c',
                     _ => lc,
-                }
-            } else {
-                lc
+                },
+                _ => lc,
             };
 
             if mapped == prev1 && mapped == prev2 {

@@ -19,7 +19,10 @@ impl Tier2Onnx {
         let model_path = dir.join("model_int8.onnx");
         let tok_path = dir.join("tokenizer.json");
 
-        let session = ort::session::Session::builder()
+        let env = ort::init()
+            .build()
+            .map_err(|e| format!("ort env error: {e}"))?;
+        let session = ort::session::Session::builder(&env)
             .map_err(|e| format!("ort builder error: {e}"))?
             .with_intra_threads(intra_threads)
             .map_err(|e| format!("ort threads error: {e}"))?
@@ -33,7 +36,7 @@ impl Tier2Onnx {
         Ok(Self {
             session: Mutex::new(session),
             tokenizer,
-            max_len: 96,
+            max_len: 160,
         })
     }
 

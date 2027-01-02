@@ -1,0 +1,372 @@
+{
+  "v6_rust_tier01": {
+    "name": "v6 Pure Rust (4.2 MB)",
+    "size_bytes": 4230304,
+    "avg_us_per_msg": 292.79,
+    "macro_20lang_bacc": 0.8158,
+    "macro_20lang_f1": 0.8125,
+    "macro_15_global_bacc": 0.822,
+    "macro_5_african_bacc": 0.797,
+    "en_bacc": 0.9233,
+    "pcm_bacc": 0.7313,
+    "pcm_fpr": 0.1971,
+    "per_lang": {
+      "am": {
+        "bacc": 0.7997,
+        "f1": 0.7984,
+        "tpr": 0.792,
+        "fpr": 0.1925,
+        "auc": 0.8739
+      },
+      "ar": {
+        "bacc": 0.7443,
+        "f1": 0.7422,
+        "tpr": 0.7353,
+        "fpr": 0.2466,
+        "auc": 0.824
+      },
+      "de": {
+        "bacc": 0.8504,
+        "f1": 0.8371,
+        "tpr": 0.8452,
+        "fpr": 0.1444,
+        "auc": 0.9257
+      },
+      "en": {
+        "bacc": 0.9233,
+        "f1": 0.9211,
+        "tpr": 0.9109,
+        "fpr": 0.0642,
+        "auc": 0.9761
+      },
+      "es": {
+        "bacc": 0.804,
+        "f1": 0.8,
+        "tpr": 0.784,
+        "fpr": 0.176,
+        "auc": 0.876
+      },
+      "fr": {
+        "bacc": 0.927,
+        "f1": 0.9261,
+        "tpr": 0.9209,
+        "fpr": 0.0669,
+        "auc": 0.9714
+      },
+      "hau": {
+        "bacc": 0.7186,
+        "f1": 0.6764,
+        "tpr": 0.6608,
+        "fpr": 0.2235,
+        "auc": 0.802
+      },
+      "he": {
+        "bacc": 0.7678,
+        "f1": 0.7193,
+        "tpr": 0.6891,
+        "fpr": 0.1534,
+        "auc": 0.8313
+      },
+      "hi": {
+        "bacc": 0.8924,
+        "f1": 0.8886,
+        "tpr": 0.8598,
+        "fpr": 0.0751,
+        "auc": 0.9581
+      },
+      "hin": {
+        "bacc": 0.7086,
+        "f1": 0.7087,
+        "tpr": 0.6923,
+        "fpr": 0.2751,
+        "auc": 0.786
+      },
+      "ibo": {
+        "bacc": 0.8329,
+        "f1": 0.8993,
+        "tpr": 0.8684,
+        "fpr": 0.2025,
+        "auc": 0.8854
+      },
+      "it": {
+        "bacc": 0.7982,
+        "f1": 0.8052,
+        "tpr": 0.8289,
+        "fpr": 0.2324,
+        "auc": 0.8633
+      },
+      "ja": {
+        "bacc": 0.8573,
+        "f1": 0.8514,
+        "tpr": 0.8172,
+        "fpr": 0.1025,
+        "auc": 0.9277
+      },
+      "pcm": {
+        "bacc": 0.7313,
+        "f1": 0.7383,
+        "tpr": 0.6597,
+        "fpr": 0.1971,
+        "auc": 0.8011
+      },
+      "ru": {
+        "bacc": 0.8768,
+        "f1": 0.8736,
+        "tpr": 0.848,
+        "fpr": 0.0943,
+        "auc": 0.9466
+      },
+      "swa": {
+        "bacc": 0.8799,
+        "f1": 0.9012,
+        "tpr": 0.9086,
+        "fpr": 0.1488,
+        "auc": 0.9054
+      },
+      "tt": {
+        "bacc": 0.8838,
+        "f1": 0.8793,
+        "tpr": 0.8476,
+        "fpr": 0.08,
+        "auc": 0.9445
+      },
+      "uk": {
+        "bacc": 0.8478,
+        "f1": 0.8464,
+        "tpr": 0.8396,
+        "fpr": 0.144,
+        "auc": 0.9239
+      },
+      "yor": {
+        "bacc": 0.8224,
+        "f1": 0.8312,
+        "tpr": 0.7634,
+        "fpr": 0.1186,
+        "auc": 0.8912
+      },
+      "zh": {
+        "bacc": 0.6493,
+        "f1": 0.6069,
+        "tpr": 0.5413,
+        "fpr": 0.2427,
+        "auc": 0.7246
+      }
+    },
+    "jigsaw": {
+      "bacc": 0.9462,
+      "f1": 0.9448,
+      "obscene_recall": 0.9764,
+      "context_only_recall": 0.8751,
+      "clean_fpr": 0.0348
+    },
+    "hatecheck": {
+      "profanity_h": 1.0,
+      "spell_obfuscation": 0.5855,
+      "implicit_toxic": 0.3143,
+      "slur_homonym_nh": 0.6333,
+      "counter_quote_nh": 0.6416
+    },
+    "stress": {
+      "dilution_en_recall": 1.0,
+      "dilution_pcm_recall": 1.0,
+      "obfuscation_en_pcm_recall": 0.9667,
+      "no_swear_toxic_recall": 1.0,
+      "scunthorpe_fpr": 0.0333,
+      "benign_pidgin_fpr": 0.0,
+      "benign_identity_fpr": 0.0,
+      "benign_trigger_context_fpr": 0.0,
+      "clean_dict_fpr": 0.006,
+      "short_chat_slang_fpr": 0.0,
+      "context_pairs_clean_fpr": 0.04,
+      "context_pairs_toxic_recall": 1.0,
+      "phonetic_evasion_recall": 0.9091,
+      "violence_ctx_clean_fpr": 0.0,
+      "violence_ctx_toxic_recall": 1.0
+    }
+  },
+  "v6_full_cascade": {
+    "name": "v6 3-Tier Cascade (4.2 MB + 16KB Router th=-3.0 + DistilBERT INT8)",
+    "size_bytes": 140094304,
+    "avg_us_per_msg": 22085.54,
+    "macro_20lang_bacc": 0.8621,
+    "macro_20lang_f1": 0.8639,
+    "macro_15_global_bacc": 0.8902,
+    "macro_5_african_bacc": 0.7779,
+    "en_bacc": 0.9444,
+    "pcm_bacc": 0.7667,
+    "pcm_fpr": 0.1667,
+    "per_lang": {
+      "am": {
+        "bacc": 0.8348,
+        "f1": 0.8276,
+        "tpr": 0.8571,
+        "fpr": 0.1875,
+        "auc": 0.8906
+      },
+      "ar": {
+        "bacc": 0.8687,
+        "f1": 0.875,
+        "tpr": 0.8485,
+        "fpr": 0.1111,
+        "auc": 0.9315
+      },
+      "de": {
+        "bacc": 0.8348,
+        "f1": 0.8387,
+        "tpr": 0.8125,
+        "fpr": 0.1429,
+        "auc": 0.8984
+      },
+      "en": {
+        "bacc": 0.9444,
+        "f1": 0.9589,
+        "tpr": 0.9722,
+        "fpr": 0.0833,
+        "auc": 0.9942
+      },
+      "es": {
+        "bacc": 0.9333,
+        "f1": 0.931,
+        "tpr": 0.9,
+        "fpr": 0.0333,
+        "auc": 0.9444
+      },
+      "fr": {
+        "bacc": 1.0,
+        "f1": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.0,
+        "auc": 1.0
+      },
+      "hau": {
+        "bacc": 0.6179,
+        "f1": 0.6102,
+        "tpr": 0.5806,
+        "fpr": 0.3448,
+        "auc": 0.7175
+      },
+      "he": {
+        "bacc": 0.844,
+        "f1": 0.8,
+        "tpr": 0.7368,
+        "fpr": 0.0488,
+        "auc": 0.9089
+      },
+      "hi": {
+        "bacc": 0.95,
+        "f1": 0.9492,
+        "tpr": 0.9333,
+        "fpr": 0.0333,
+        "auc": 0.9767
+      },
+      "hin": {
+        "bacc": 0.803,
+        "f1": 0.8493,
+        "tpr": 0.9394,
+        "fpr": 0.3333,
+        "auc": 0.8799
+      },
+      "ibo": {
+        "bacc": 0.7983,
+        "f1": 0.8989,
+        "tpr": 0.9091,
+        "fpr": 0.3125,
+        "auc": 0.8494
+      },
+      "it": {
+        "bacc": 0.8165,
+        "f1": 0.8,
+        "tpr": 0.8148,
+        "fpr": 0.1818,
+        "auc": 0.8889
+      },
+      "ja": {
+        "bacc": 0.9414,
+        "f1": 0.9302,
+        "tpr": 0.9091,
+        "fpr": 0.0263,
+        "auc": 0.9868
+      },
+      "pcm": {
+        "bacc": 0.7667,
+        "f1": 0.75,
+        "tpr": 0.7,
+        "fpr": 0.1667,
+        "auc": 0.8278
+      },
+      "ru": {
+        "bacc": 1.0,
+        "f1": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.0,
+        "auc": 1.0
+      },
+      "swa": {
+        "bacc": 0.8541,
+        "f1": 0.8615,
+        "tpr": 0.8235,
+        "fpr": 0.1154,
+        "auc": 0.8671
+      },
+      "tt": {
+        "bacc": 0.95,
+        "f1": 0.9508,
+        "tpr": 0.9667,
+        "fpr": 0.0667,
+        "auc": 0.9933
+      },
+      "uk": {
+        "bacc": 0.9062,
+        "f1": 0.9032,
+        "tpr": 1.0,
+        "fpr": 0.1875,
+        "auc": 0.9833
+      },
+      "yor": {
+        "bacc": 0.8527,
+        "f1": 0.8525,
+        "tpr": 0.8125,
+        "fpr": 0.1071,
+        "auc": 0.8912
+      },
+      "zh": {
+        "bacc": 0.7254,
+        "f1": 0.6909,
+        "tpr": 0.5938,
+        "fpr": 0.1429,
+        "auc": 0.808
+      }
+    },
+    "jigsaw": {
+      "bacc": 0.8971,
+      "f1": 0.8898,
+      "obscene_recall": 0.9657,
+      "context_only_recall": 0.7104,
+      "clean_fpr": 0.0508
+    },
+    "hatecheck": {
+      "profanity_h": 1.0,
+      "spell_obfuscation": 0.7224,
+      "implicit_toxic": 0.5,
+      "slur_homonym_nh": 0.7,
+      "counter_quote_nh": 0.7283
+    },
+    "stress": {
+      "dilution_en_recall": 1.0,
+      "dilution_pcm_recall": 1.0,
+      "obfuscation_en_pcm_recall": 0.9667,
+      "no_swear_toxic_recall": 0.9,
+      "scunthorpe_fpr": 0.1,
+      "benign_pidgin_fpr": 0.0,
+      "benign_identity_fpr": 0.0,
+      "benign_trigger_context_fpr": 0.2,
+      "clean_dict_fpr": 0.0025,
+      "short_chat_slang_fpr": 0.0442,
+      "context_pairs_clean_fpr": 0.04,
+      "context_pairs_toxic_recall": 1.0,
+      "phonetic_evasion_recall": 0.9091,
+      "violence_ctx_clean_fpr": 0.2,
+      "violence_ctx_toxic_recall": 0.9333
+    }
+  }
+}

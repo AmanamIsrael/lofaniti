@@ -15,12 +15,14 @@ static inline uint64_t fx_hash_fast(const uint8_t *data, size_t len, uint64_t se
 }
 
 /*
- * v5 Bit-identical feature extractor matching Rust lofaniti Tier 1:
+ * v6 Bit-identical feature extractor matching Rust lofaniti Tier 1:
  *   - Word unigrams (seed=1)
- *   - Adjacent word bigrams (emitted 2x so context competes with byte n-grams!)
- *   - Skip-1 word bigrams w[i-2] -> w[i] (connects verb->object across "the"/"a"/"my"/"your"!)
+ *   - Adjacent word bigrams (emitted 2x so context competes with byte n-grams)
+ *   - Skip-1 word bigrams w[i-2] -> w[i] (emitted 2x; connects verb->object across "the"/"a"/"my"/"your")
  *   - UTF-8 byte 3..6-grams (skipping Scunthorpe-allowlisted bytes)
- *   - Non-ASCII 9-byte n-grams (captures 3-char CJK/Devanagari/Amharic phrases at 0 cost on ASCII)
+ *   - Non-ASCII 9-byte n-grams (3-char CJK/Devanagari/Amharic phrases at 0 cost on ASCII)
+ *   - v6 CJK/Japanese 3-byte char unigrams (seed=11), 2x adjacent char bigrams, and 2x skip-1 char bigrams
+ *     (zero cost on ASCII/Latin/Cyrillic/Arabic; gives spaceless zh/ja full bigram + skip-bigram power!)
  */
 int32_t extract_features_c(
     const uint8_t *buf,
@@ -57,12 +59,10 @@ int32_t extract_features_c(
                 uint64_t hb = (prev1 ^ (hw * K1)) * K2;
                 hb ^= hb >> 29;
                 int32_t bidx = (int32_t)(hb >> shift);
-                // Emit 2x so adjacent word context has strong leverage vs byte n-grams
                 if (count < max_out) out_idx[count++] = bidx;
                 if (count < max_out) out_idx[count++] = bidx;
             }
             if (n_prev >= 2) {
-                // Skip-1 bigram (connects "kill [the] server", "kill [all] them", "your [mama] mad")
                 uint64_t hs = (prev2 ^ (hw * K3)) * K2;
                 hs ^= hs >> 29;
                 int32_t sidx = (int32_t)(hs >> shift);
@@ -91,12 +91,49 @@ int32_t extract_features_c(
         }
     }
 
-    // 3. Non-ASCII 9-byte n-grams (captures 3-char CJK/Devanagari/Amharic phrases at 0 cost on ASCII)
-    if (has_non_ascii && len >= 9) {
-        for (int32_t j = 1; j <= end - 9; j++) {
-            if (buf[j] >= 0x80 && (buf[j] & 0xC0) != 0x80) {
-                uint64_t h = fx_hash_fast(buf + j, 9, 9ULL);
-                if (count < max_out) out_idx[count++] = (int32_t)(h >> shift);
+    // 3. Non-ASCII 9-byte n-grams + CJK/Japanese char unigrams, 2x char bigrams & 2x skip-1 char bigrams
+    if (has_non_ascii) {
+        if (len >= 9) {
+            for (int32_t j = 1; j <= end - 9; j++) {
+                if (buf[j] >= 0x80 && (buf[j] & 0xC0) != 0x80) {
+                    uint64_t h = fx_hash_fast(buf + j, 9, 9ULL);
+                    if (count < max_out) out_idx[count++] = (int32_t)(h >> shift);
+                }
+            }
+        }
+        int c_prev = 0;
+        uint64_t cprev1 = 0;
+        uint64_t cprev2 = 0;
+        int32_t j = 1;
+        while (j + 2 < end) {
+            uint8_t b0 = buf[j];
+            if (b0 >= 0xE3 && b0 <= 0xE9 && (buf[j + 1] & 0xC0) == 0x80 && (buf[j + 2] & 0xC0) == 0x80) {
+                uint64_t hc = fx_hash_fast(buf + j, 3, 11ULL);
+                if (count < max_out) out_idx[count++] = (int32_t)(hc >> shift);
+                if (c_prev >= 1) {
+                    uint64_t hb = (cprev1 ^ (hc * K1)) * K2;
+                    hb ^= hb >> 29;
+                    int32_t bidx = (int32_t)(hb >> shift);
+                    if (count < max_out) out_idx[count++] = bidx;
+                    if (count < max_out) out_idx[count++] = bidx;
+                }
+                if (c_prev >= 2) {
+                    uint64_t hs = (cprev2 ^ (hc * K3)) * K2;
+                    hs ^= hs >> 29;
+                    int32_t sidx = (int32_t)(hs >> shift);
+                    if (count < max_out) out_idx[count++] = sidx;
+                    if (count < max_out) out_idx[count++] = sidx;
+                }
+                cprev2 = cprev1;
+                cprev1 = hc;
+                if (c_prev < 2) c_prev++;
+                j += 3;
+            } else {
+                // Reset CJK run on punctuation/spaces/ASCII so bigrams don't cross sentence boundaries
+                if (b0 < 0x80 && (b0 == ' ' || b0 == '\n' || b0 == '.' || b0 == ',' || b0 == '!' || b0 == '?')) {
+                    c_prev = 0;
+                }
+                j += 1;
             }
         }
     }

@@ -170,7 +170,7 @@ impl PhoneticEngine {
         let mut words: HashMap<u64, Vec<Vec<u8>>> = HashMap::new();
         let mut byte_size = 0usize;
 
-        for line in phrases_txt.lines().map(str::trim).filter(|s| s.len() >= 5) {
+        for line in phrases_txt.lines().map(str::trim).filter(|s| s.len() >= 4) {
             let bytes = line.as_bytes();
             let first_end = bytes.iter().position(|&b| b == b' ').unwrap_or(bytes.len());
             if first_end >= 1 && first_end < bytes.len() {

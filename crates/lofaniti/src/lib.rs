@@ -42,8 +42,8 @@ mod embedded {
     pub const STEMS_SEVERE: &str = include_str!("../../../weights/stems_severe.txt");
     pub const PHONETIC_PHRASES: &str = include_str!("../../../weights/phonetic_phrases.txt");
     pub const PHONETIC_WORDS: &str = include_str!("../../../weights/phonetic_words.txt");
-    pub const TIER1_1M: &[u8] = include_bytes!("../../../weights/tier1_20lang_1m.bin");
-    pub const LANG_ROUTER_8K: &[u8] = include_bytes!("../../../weights/lang_router_8k.bin");
+    pub const TIER1_4M: &[u8] = include_bytes!("../../../weights/tier1_20lang_4m.bin");
+    pub const LANG_ROUTER_16K: &[u8] = include_bytes!("../../../weights/lang_router_16k.bin");
 }
 
 /// Thread-safe (`Send + Sync`), zero-allocation hot-path moderation engine.
@@ -74,7 +74,7 @@ impl Moderator {
             embedded::PHONETIC_PHRASES,
             embedded::PHONETIC_WORDS,
         )?;
-        let tier1 = Tier1Engine::from_blobs(embedded::TIER1_1M, embedded::LANG_ROUTER_8K)?;
+        let tier1 = Tier1Engine::from_blobs(embedded::TIER1_4M, embedded::LANG_ROUTER_16K)?;
         Ok(Self {
             tier0,
             tier1,
@@ -107,10 +107,9 @@ impl Moderator {
             &phonetic_phrases,
             &phonetic_words,
         )?;
-        let tier1 = Tier1Engine::from_blobs(
-            &read_b("tier1_20lang_1m.bin")?,
-            &read_b("lang_router_8k.bin")?,
-        )?;
+        let tier1_bytes = read_b("tier1_20lang_4m.bin").or_else(|_| read_b("tier1_20lang_1m.bin"))?;
+        let router_bytes = read_b("lang_router_16k.bin").or_else(|_| read_b("lang_router_8k.bin"))?;
+        let tier1 = Tier1Engine::from_blobs(&tier1_bytes, &router_bytes)?;
         Ok(Self {
             tier0,
             tier1,
@@ -213,7 +212,8 @@ impl Moderator {
                 let in_uncertain_band = logit > self.config.cascade_clean_margin
                     && logit < self.config.cascade_toxic_margin;
 
-                if !is_single_short_word && in_uncertain_band && route == LanguageRoute::Global {
+                let route_ok = route == LanguageRoute::Global || self.config.cascade_african_tier2;
+                if !is_single_short_word && in_uncertain_band && route_ok {
                     if let Ok(norm_str) = std::str::from_utf8(norm_bytes) {
                         if let Ok(p2) = t2.score_normalized(norm_str) {
                             let w2 = self.config.tier2_blend_weight.clamp(0.0, 1.0);

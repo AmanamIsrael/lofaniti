@@ -135,6 +135,9 @@ pub struct Config {
     pub enable_tier0: bool,
     /// Enable Tier 2 ONNX cascade when compiled with `onnx` feature and loaded (default `true`).
     pub enable_tier2: bool,
+    /// Allow African/Pidgin routed messages to also escalate to Tier 2 ONNX (default `false` for
+    /// legacy DistilBERT; set `true` when using a unified v7 `mmBERT-small` Tier 2 model!).
+    pub cascade_african_tier2: bool,
     /// Per-tenant custom lowercase allowlist words (never trigger Tier 0).
     pub extra_allowlist: HashSet<String>,
     /// Per-tenant custom lowercase blocklist words/phrases (always Block).
@@ -155,10 +158,11 @@ impl Config {
                 block_threshold: 0.48,
                 cascade_clean_margin: -2.0,
                 cascade_toxic_margin: 1.8,
-                router_african_threshold: -6.0,
+                router_african_threshold: -3.0,
                 tier2_blend_weight: 0.60,
                 enable_tier0: true,
                 enable_tier2: true,
+                cascade_african_tier2: false,
                 extra_allowlist: HashSet::new(),
                 extra_blocklist: Vec::new(),
             },
@@ -167,10 +171,11 @@ impl Config {
                 block_threshold: 0.50,
                 cascade_clean_margin: -1.7,
                 cascade_toxic_margin: 2.0,
-                router_african_threshold: -6.0,
+                router_african_threshold: -3.0,
                 tier2_blend_weight: 0.60,
                 enable_tier0: true,
                 enable_tier2: true,
+                cascade_african_tier2: false,
                 extra_allowlist: HashSet::new(),
                 extra_blocklist: Vec::new(),
             },
@@ -179,10 +184,11 @@ impl Config {
                 block_threshold: 0.78,
                 cascade_clean_margin: -1.3,
                 cascade_toxic_margin: 2.5,
-                router_african_threshold: -6.0,
+                router_african_threshold: -3.0,
                 tier2_blend_weight: 0.60,
                 enable_tier0: true,
                 enable_tier2: true,
+                cascade_african_tier2: false,
                 extra_allowlist: HashSet::new(),
                 extra_blocklist: Vec::new(),
             },
