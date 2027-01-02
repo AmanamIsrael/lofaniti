@@ -13,7 +13,7 @@ use unicode_normalization::char::decompose_compatible;
 /// has its digits and symbols.
 pub(crate) fn normalize_into(input: &str, folded: &mut String, out: &mut Vec<u8>) {
     folded.clear();
-    if input.is_ascii() {
+    if input.is_ascii() && !input.contains('#') {
         folded.push_str(input);
     } else {
         fold_unicode(input, folded);
@@ -29,14 +29,51 @@ pub fn normalize(input: &str) -> String {
 }
 
 fn fold_unicode(input: &str, out: &mut String) {
-    let mut chars = input.chars().peekable();
+    let mut rest = input;
     let mut after_flag_letter = false;
-    while let Some(ch) = chars.next() {
+    while let Some(ch) = rest.chars().next() {
+        // Decode numeric HTML character entities like `&#117;` or `&#x75;`.
+        if ch == '&' && rest.starts_with("&#") {
+            if let Some((decoded, consumed)) = decode_html_entity(rest) {
+                after_flag_letter = false;
+                if decoded.is_ascii() {
+                    out.push(decoded);
+                } else {
+                    fold_char(decoded, out);
+                }
+                rest = &rest[consumed..];
+                continue;
+            }
+        }
+        // Split CamelCase hashtags like `#KillAllMuslims` -> `#Kill All Muslims`.
+        if ch == '#' {
+            after_flag_letter = false;
+            out.push('#');
+            rest = &rest[1..];
+            let end = rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len());
+            let tag = &rest[..end];
+            if tag.len() >= 4
+                && tag.bytes().any(|b| b.is_ascii_lowercase())
+                && tag.bytes().filter(|b| b.is_ascii_uppercase()).count() >= 2
+            {
+                let mut prev_lower = false;
+                for b in tag.bytes() {
+                    if prev_lower && b.is_ascii_uppercase() {
+                        out.push(' ');
+                    }
+                    out.push(b as char);
+                    prev_lower = b.is_ascii_lowercase();
+                }
+                rest = &rest[end..];
+            }
+            continue;
+        }
+        rest = &rest[ch.len_utf8()..];
         let flag_letter = flag_letter(ch);
         match flag_letter {
             // Two together make a country flag. One alone is a letter used to spell something.
             Some(letter) => {
-                let paired = after_flag_letter || chars.peek().copied().and_then(self::flag_letter).is_some();
+                let paired = after_flag_letter || rest.chars().next().and_then(self::flag_letter).is_some();
                 out.push(if paired { ' ' } else { letter });
             }
             None if ch.is_ascii() => out.push(ch),
@@ -44,6 +81,19 @@ fn fold_unicode(input: &str, out: &mut String) {
         }
         after_flag_letter = flag_letter.is_some();
     }
+}
+
+fn decode_html_entity(s: &str) -> Option<(char, usize)> {
+    let body = s.strip_prefix("&#")?;
+    let semi = body.as_bytes().iter().take(8).position(|&b| b == b';')?;
+    let digits = &body[..semi];
+    let code = if let Some(hex) = digits.strip_prefix('x').or_else(|| digits.strip_prefix('X')) {
+        u32::from_str_radix(hex, 16).ok()?
+    } else {
+        digits.parse::<u32>().ok()?
+    };
+    let ch = char::from_u32(code).filter(|c| !c.is_control())?;
+    Some((ch, 2 + semi + 1))
 }
 
 fn flag_letter(ch: char) -> Option<char> {

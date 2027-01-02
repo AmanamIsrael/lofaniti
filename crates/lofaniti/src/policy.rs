@@ -138,9 +138,9 @@ impl Default for Config {
 impl Config {
     pub fn from_preset(preset: PolicyPreset) -> Self {
         let (flag_threshold, block_threshold, block_severity) = match preset {
-            PolicyPreset::Strict => (0.35, 0.50, Severity::Moderate),
-            PolicyPreset::Balanced => (0.50, 0.75, Severity::Moderate),
-            PolicyPreset::Permissive => (0.70, 0.90, Severity::Severe),
+            PolicyPreset::Strict => (0.30, 0.45, Severity::Moderate),
+            PolicyPreset::Balanced => (0.45, 0.68, Severity::Moderate),
+            PolicyPreset::Permissive => (0.65, 0.85, Severity::Severe),
         };
         Self {
             flag_threshold,

@@ -44,9 +44,9 @@ Both lists ignore case, accents and common disguises. A blocklist term matches w
 
 | Preset | Flags at | Blocks at | Swearing that is not aimed at anyone |
 |---|---:|---:|---|
-| `strict` | 0.35 | 0.50 | blocks |
-| `balanced` | 0.50 | 0.75 | blocks |
-| `permissive` | 0.70 | 0.90 | flags |
+| `strict` | 0.30 | 0.45 | blocks |
+| `balanced` | 0.45 | 0.68 | blocks |
+| `permissive` | 0.65 | 0.85 | flags |
 
 ## `POST /v1/check`
 
