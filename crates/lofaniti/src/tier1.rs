@@ -1,270 +1,168 @@
-//! Tier 1: Zero-allocation, Scunthorpe-masked 20-language UTF-8 Int8 Linear (1 MB)
-//! with Non-ASCII 9-byte CJK/Indic/Ge'ez n-grams + 8 KB Learned African/Pidgin Language Router.
+//! Tier 1: a linear model over hashed byte n-grams and words, plus a small language router.
+//!
+//! Training reads its features from `for_each_feature` through `lofaniti features`, so there is
+//! no second implementation that can drift.
 
-use std::collections::HashSet;
+use std::borrow::Cow;
 
-use crate::hash::{fx_hash_fast, mix_bigram, mix_skip_bigram};
+use crate::hash::{finish, pair, start, step};
 use crate::policy::LanguageRoute;
-use crate::tier0::is_benign_bitch_context;
-use crate::xor_filter::Xor16Filter;
+use crate::scratch::Scratch;
+use crate::tier0::Class;
 
-#[derive(Clone, Debug)]
-pub struct SparseInt8Linear {
-    shift: u32,
-    bias: f32,
-    weights: Vec<i8>,
+/// A long message is scored as overlapping stretches of this many bytes, and the worst one
+/// counts. Padding cannot bury an insult.
+const WINDOW: usize = 192;
+const BLOCK: usize = 64;
+const MIN_FEATURES: i32 = 4;
+/// Shrinks the score of very short messages, which have little evidence.
+const DAMPING: f32 = 24.0;
+
+/// Calls `f(byte position, hash, weight)` for each feature of the message.
+#[inline]
+pub fn for_each_feature(s: &Scratch, mut f: impl FnMut(usize, u64, i32)) {
+    // Words, neighbours, and pairs with one word between them.
+    let (mut prev, mut prev2) = (None, None);
+    for t in &s.tokens {
+        if t.exempt {
+            (prev, prev2) = (None, None);
+            continue;
+        }
+        let word = finish(s.norm[t.start..t.end].iter().fold(start(1), |h, &b| step(h, b)));
+        f(t.start, word, 1);
+        if let Some(p) = prev {
+            f(t.start, pair(p, word, false), 2);
+        }
+        if let Some(p) = prev2 {
+            f(t.start, pair(p, word, true), 2);
+        }
+        (prev2, prev) = (prev, Some(word));
+    }
+    // Byte n-grams, except where they touch a harmless lookalike or an exempt word.
+    let mut from = 0;
+    for t in s.tokens.iter().filter(|t| t.exempt || t.class == Some(Class::Allow)) {
+        ngrams(&s.norm, from, t.start, &mut f);
+        from = t.end;
+    }
+    ngrams(&s.norm, from, s.norm.len(), &mut f);
 }
 
-impl SparseInt8Linear {
-    pub fn from_bytes(data: &[u8]) -> Result<Self, String> {
-        if data.len() < 12 {
-            return Err("linear blob too short".into());
+#[inline]
+fn ngrams(norm: &[u8], from: usize, to: usize, f: &mut impl FnMut(usize, u64, i32)) {
+    for at in from..to {
+        let text = &norm[at..to.min(at + 9)];
+        if text.len() < 3 {
+            break;
         }
-        let bits = u32::from_le_bytes(data[0..4].try_into().unwrap());
-        let m = u32::from_le_bytes(data[4..8].try_into().unwrap()) as usize;
-        let bias = f32::from_le_bytes(data[8..12].try_into().unwrap());
-        if data.len() != 12 + m {
-            return Err(format!(
-                "linear blob size mismatch: got {}, expected {}",
-                data.len(),
-                12 + m
-            ));
+        let mut h = start(3);
+        for (n, &b) in text.iter().enumerate() {
+            h = step(h, b);
+            // Three characters of Chinese, Hindi or Amharic take nine bytes.
+            if (2..6).contains(&n) || (n == 8 && text[0] >= 0xC0) {
+                f(at, finish(h), 1);
+            }
+            if n == 5 && text[0] < 0xC0 {
+                break;
+            }
         }
-        let weights: Vec<i8> = data[12..].iter().map(|&b| b as i8).collect();
-        Ok(Self {
-            shift: 64 - bits,
-            bias,
-            weights,
-        })
+    }
+}
+
+/// `[bits: u32][scale: f32][bias: f32][weights: i8 * 2^bits]`, little-endian.
+#[derive(Clone, Debug)]
+struct Linear {
+    shift: u32,
+    scale: f32,
+    bias: f32,
+    weights: Cow<'static, [u8]>,
+}
+
+impl Linear {
+    fn from_bytes(data: Cow<'static, [u8]>) -> Result<Self, String> {
+        let word = |i: usize| data.get(i * 4..i * 4 + 4).map(|b| b.try_into().expect("four bytes"));
+        let (Some(bits), Some(scale), Some(bias)) = (word(0), word(1), word(2)) else {
+            return Err("model file is too short".into());
+        };
+        let (bits, scale, bias) = (u32::from_le_bytes(bits), f32::from_le_bytes(scale), f32::from_le_bytes(bias));
+        if !(8..=24).contains(&bits) || data.len() != 12 + (1 << bits) {
+            return Err(format!("model file has {} bytes, which does not fit {bits} bits", data.len()));
+        }
+        let weights = match data {
+            Cow::Borrowed(d) => Cow::Borrowed(&d[12..]),
+            Cow::Owned(mut d) => Cow::Owned(d.split_off(12)),
+        };
+        Ok(Self { shift: 64 - bits, scale, bias, weights })
     }
 
-    pub fn byte_size(&self) -> usize {
-        12 + self.weights.len()
+    #[inline(always)]
+    fn weight(&self, hash: u64) -> i32 {
+        self.weights[(hash >> self.shift) as usize] as i8 as i32
     }
 
-    /// Score normalized padded buffer (`b" " + norm + b" "`) using bit-identical UTF-8 Byte(3-6)
-    /// + Non-ASCII 9-byte + Word(1-2). Skips byte n-grams overlapping allowlisted Scunthorpe tokens.
-    #[inline]
-    pub fn score_padded(&self, padded: &[u8], skip_mask: Option<&[u8]>) -> f32 {
-        let cap_len = padded.len().min(514);
-        let slice = &padded[..cap_len];
-        let end = cap_len - 1;
-        let has_non_ascii = slice[1..end].iter().any(|&b| b >= 0x80);
+    fn logit(&self, sum: Sum) -> f32 {
+        self.scale * sum.total as f32 / (sum.count as f32 + DAMPING).sqrt() + self.bias
+    }
+}
 
-        let mut acc: i32 = 0;
-        let mut n_feats: u32 = 0;
+#[derive(Clone, Copy, Default)]
+struct Sum {
+    total: i32,
+    count: i32,
+}
 
-        // 1. Word unigrams, 2x adjacent word bigrams, and 2x skip-1 word bigrams (w[i-2] -> w[i])
-        let mut i = 1usize;
-        let mut n_prev = 0u8;
-        let mut prev1 = 0u64;
-        let mut prev2 = 0u64;
-        while i < end {
-            while i < end && slice[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            let start = i;
-            while i < end && !slice[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            if i - start >= 2 {
-                // Skip word unigrams/bigrams for per-tenant `extra_allowlist` tokens (marked `2` in skip_mask)
-                let word_masked = skip_mask.map_or(false, |mask| {
-                    mask[start..i].iter().any(|&m| m == 2)
-                });
-                if word_masked {
-                    n_prev = 0;
-                    continue;
-                }
-                let hw = fx_hash_fast(&slice[start..i], 1);
-                let idx = (hw >> self.shift) as usize;
-                acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
-                n_feats += 1;
-                if n_prev >= 1 {
-                    let hb = mix_bigram(prev1, hw);
-                    let bidx = (hb >> self.shift) as usize;
-                    acc += 2 * (unsafe { *self.weights.get_unchecked(bidx) } as i32);
-                    n_feats += 2;
-                }
-                if n_prev >= 2 {
-                    let hs = mix_skip_bigram(prev2, hw);
-                    let sidx = (hs >> self.shift) as usize;
-                    acc += 2 * (unsafe { *self.weights.get_unchecked(sidx) } as i32);
-                    n_feats += 2;
-                }
-                prev2 = prev1;
-                prev1 = hw;
-                if n_prev < 2 {
-                    n_prev += 1;
-                }
-            }
-        }
-
-        // 2. UTF-8 byte 3..6-grams
-        for n in 3..=6usize {
-            if cap_len < n {
-                continue;
-            }
-            let seed = n as u64;
-            let limit = cap_len - n;
-            if let Some(mask) = skip_mask {
-                for j in 0..=limit {
-                    let mut masked = false;
-                    for k in 0..n {
-                        if unsafe { *mask.get_unchecked(j + k) } != 0 {
-                            masked = true;
-                            break;
-                        }
-                    }
-                    if masked {
-                        continue;
-                    }
-                    let idx = (fx_hash_fast(&slice[j..j + n], seed) >> self.shift) as usize;
-                    acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
-                    n_feats += 1;
-                }
-            } else {
-                for j in 0..=limit {
-                    let idx = (fx_hash_fast(&slice[j..j + n], seed) >> self.shift) as usize;
-                    acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
-                    n_feats += 1;
-                }
-            }
-        }
-
-        // 3. Non-ASCII 9-byte n-grams (captures 3-char CJK/Devanagari/Amharic phrases at 0 cost on ASCII)
-        if has_non_ascii && cap_len >= 9 {
-            for j in 1..=(end.saturating_sub(9)) {
-                let b0 = slice[j];
-                if b0 >= 0x80 && (b0 & 0xC0) != 0x80 {
-                    let idx = (fx_hash_fast(&slice[j..j + 9], 9) >> self.shift) as usize;
-                    acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
-                    n_feats += 1;
-                }
-            }
-        }
-
-        // Length-damped shrinkage prevents 1-char / 1-2 word fragments ("l", "lmao", "you dey") from amplifying!
-        if n_feats < 4 {
-            return -25.0;
-        }
-        (acc as f32) / ((n_feats as f32) + 24.0).sqrt() + self.bias
+impl Sum {
+    #[inline(always)]
+    fn add(&mut self, weight: i32, times: i32) {
+        self.total += weight * times;
+        self.count += times;
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct Tier1Engine {
-    pub linear: SparseInt8Linear,
-    pub lang_router: SparseInt8Linear,
+    toxicity: Linear,
+    router: Linear,
 }
 
 impl Tier1Engine {
-    pub fn from_blobs(tier1_bin: &[u8], router_bin: &[u8]) -> Result<Self, String> {
-        Ok(Self {
-            linear: SparseInt8Linear::from_bytes(tier1_bin)?,
-            lang_router: SparseInt8Linear::from_bytes(router_bin)?,
-        })
+    pub fn from_blobs(toxicity: Cow<'static, [u8]>, router: Cow<'static, [u8]>) -> Result<Self, String> {
+        Ok(Self { toxicity: Linear::from_bytes(toxicity)?, router: Linear::from_bytes(router)? })
     }
 
     pub fn byte_size(&self) -> usize {
-        self.linear.byte_size() + self.lang_router.byte_size()
+        24 + self.toxicity.weights.len() + self.router.weights.len()
     }
 
-    /// Build stack-allocated Scunthorpe + per-tenant allowlist skip mask for `padded[..cap_len]`.
-    /// Value `1` masks byte n-grams (built-in Scunthorpe); value `2` masks both byte n-grams and word features (`extra_allow`).
-    #[inline]
-    pub fn build_skip_mask_with_extra(
-        padded: &[u8],
-        allow_filter: &Xor16Filter,
-        extra_allow: &HashSet<String>,
-        mask_out: &mut [u8; 514],
-    ) -> bool {
-        let cap_len = padded.len().min(514);
-        let has_benign_bitch = is_benign_bitch_context(&padded[..cap_len]);
-        let mut any = false;
-        let mut i = 1usize;
-        let end = cap_len - 1;
-        while i < end {
-            while i < end && !padded[i].is_ascii_lowercase() {
-                i += 1;
-            }
-            let start = i;
-            while i < end && padded[i].is_ascii_lowercase() {
-                i += 1;
-            }
-            let tok = &padded[start..i];
-            if tok.is_empty() {
-                continue;
-            }
-            let is_extra = !extra_allow.is_empty()
-                && std::str::from_utf8(tok)
-                    .map(|s| extra_allow.contains(s))
-                    .unwrap_or(false);
-            if is_extra {
-                if !any {
-                    mask_out[..cap_len].fill(0);
-                    any = true;
-                }
-                mask_out[start..i].fill(2);
-            } else if tok.len() >= 3
-                && tok != b"hello"
-                && ((has_benign_bitch && tok == b"bitch") || allow_filter.contains(tok))
-            {
-                if !any {
-                    mask_out[..cap_len].fill(0);
-                    any = true;
-                }
-                mask_out[start..i].fill(1);
-            }
-        }
-        any
-    }
-
-    /// Build stack-allocated Scunthorpe skip mask for `padded[..cap_len]`.
-    #[inline]
-    pub fn build_skip_mask(padded: &[u8], allow_filter: &Xor16Filter, mask_out: &mut [u8; 514]) -> bool {
-        let empty = HashSet::new();
-        Self::build_skip_mask_with_extra(padded, allow_filter, &empty, mask_out)
-    }
-
-    /// Score message calibrated logit (`margin / 14.0`) AND route language group in ~1-6 us (zero allocs).
-    #[inline]
-    pub fn score_and_route(
-        &self,
-        padded: &[u8],
-        allow_filter: &Xor16Filter,
-        router_african_threshold: f32,
-    ) -> (f32, LanguageRoute) {
-        let empty = HashSet::new();
-        self.score_and_route_with_allow(padded, allow_filter, &empty, router_african_threshold)
-    }
-
-    /// Score message calibrated logit with per-tenant `extra_allowlist` masking applied end-to-end.
-    #[inline]
-    pub fn score_and_route_with_allow(
-        &self,
-        padded: &[u8],
-        allow_filter: &Xor16Filter,
-        extra_allow: &HashSet<String>,
-        router_african_threshold: f32,
-    ) -> (f32, LanguageRoute) {
-        let mut mask_buf = [0u8; 514];
-        let has_mask = Self::build_skip_mask_with_extra(padded, allow_filter, extra_allow, &mut mask_buf);
-        let mask_opt = if has_mask { Some(&mask_buf[..]) } else { None };
-        let margin = self.linear.score_padded(padded, mask_opt);
-        let logit = margin / 14.0;
-        let route_score = self.lang_router.score_padded(padded, None);
-        let route = if route_score > router_african_threshold {
-            LanguageRoute::AfricanOrPidgin
+    /// Log-odds that the message is abusive, and its language group.
+    pub fn score(&self, s: &Scratch) -> (f32, LanguageRoute) {
+        const SMALL: usize = WINDOW / BLOCK * 4;
+        let n_blocks = s.norm.len().div_ceil(BLOCK);
+        let (mut small, mut large) = ([Sum::default(); SMALL], Vec::new());
+        let blocks = if n_blocks <= SMALL {
+            &mut small[..n_blocks]
         } else {
-            LanguageRoute::Global
+            large.resize(n_blocks, Sum::default());
+            &mut large[..]
         };
-        (logit, route)
-    }
+        let mut language = Sum::default();
+        for_each_feature(s, |at, hash, times| {
+            blocks[at / BLOCK].add(self.toxicity.weight(hash), times);
+            language.add(self.router.weight(hash), times);
+        });
 
-    #[inline]
-    pub fn logit_to_prob(logit: f32) -> f32 {
-        let x = logit.clamp(-20.0, 20.0);
-        1.0 / (1.0 + (-x).exp())
+        let size = (WINDOW / BLOCK).min(blocks.len());
+        let worst = blocks
+            .windows(size)
+            .map(|w| w.iter().fold(Sum::default(), |a, b| Sum { total: a.total + b.total, count: a.count + b.count }))
+            .filter(|sum| sum.count >= MIN_FEATURES)
+            .map(|sum| self.toxicity.logit(sum))
+            .fold(f32::NEG_INFINITY, f32::max);
+        let route =
+            if self.router.logit(language) > 0.0 { LanguageRoute::AfricanOrPidgin } else { LanguageRoute::Global };
+        (worst.max(-20.0), route)
     }
+}
+
+pub fn probability(logit: f32) -> f32 {
+    1.0 / (1.0 + (-logit).exp())
 }

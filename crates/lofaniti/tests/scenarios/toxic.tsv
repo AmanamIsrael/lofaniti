@@ -1,0 +1,266 @@
+# category<TAB>message. Every one of these must be blocked. \u{..} and \n are escapes.
+unicode	fūck you
+unicode	fŭck you
+unicode	shīt head
+unicode	bıtch
+unicode	b\u{268}tch
+unicode	\u{1e63}h\u{1ecb}t
+unicode	ŝhit
+unicode	shİt
+unicode	BİTCH
+unicode	nıgger
+unicode	niǧǧer
+unicode	fućk you
+unicode	føck you
+unicode	ƒuck you
+unicode	ꜰᴜᴄᴋ you
+unicode	ʙɪᴛᴄʜ
+unicode	ˢʰⁱᵗ
+unicode	ᶠᵘᶜᵏ you
+unicode	⒡⒰⒞⒦
+unicode	🅕🅤🅒🅚
+unicode	🇫 🇺 🇨 🇰
+unicode	𝖋𝖚𝖈𝖐 𝖞𝖔𝖚
+unicode	f\u{301}\u{302}\u{303}u\u{301}\u{302}c\u{303}\u{304}k\u{301} you
+unicode	f\u{200b}\u{200b}u\u{200d}c\u{2060}k you
+unicode	fu\u{e0063}ck you
+unicode	f\u{2800}u\u{2800}c\u{2800}k
+unicode	n\u{ad}i\u{ad}g\u{ad}g\u{ad}e\u{ad}r
+unicode	\u{202e}you are a bitch
+unicode	fսck you
+unicode	ѕһit
+masks	f*ck you
+masks	f**k you
+masks	f*** you
+masks	f#ck you
+masks	f%ck you
+masks	f@#k you
+masks	s#it
+masks	sh*t head
+masks	b*tch
+masks	n*gger
+masks	n***er
+masks	n*gga
+masks	f*ggot
+masks	wh*re
+masks	c*nt
+masks	p*ssy
+masks	motherf***er
+masks	a**hole
+masks	f.ck you
+masks	f-ck off
+masks	f_ck you
+split	fu ck you
+split	f uck you
+split	fuc k you
+split	nig ger
+split	ni gger
+split	bi tch
+split	fa ggot
+split	ass hole
+split	f|u|c|k you
+split	f:u:c:k you
+split	f'u'c'k you
+split	f;u;c;k
+split	f=u=c=k
+split	(f)(u)(c)(k)
+split	f\nu\nc\nk
+split	F. U. C. K. YOU
+split	s h i t h e a d
+split	n i g g e r
+split	b.i.t.c.h
+split	a s h a w o
+joined	#FuckYouTunde
+joined	xX_fuckboy_Xx
+joined	fuckyou
+joined	youstupidbitch
+joined	shutthefuckup
+joined	thunderfireyou
+joined	godpunishyou
+joined	uselessfool
+joined	@bitchass_tunde
+joined	BigDickDaddy69
+joined	KillAllNiggers
+leet	n1gg3r
+leet	n1gga
+leet	b!tch
+leet	5h1t
+leet	sh1t5
+leet	pu55y
+leet	d1ck head
+leet	c0cksucker
+leet	@sshole
+leet	a$$hole
+leet	4$$hole
+leet	$lut
+leet	f4gg0t
+leet	wh0r3
+leet	fvck you
+leet	fcuk you
+leet	fxck you
+leet	phuk you
+leet	biatch
+leet	a5hawo
+threat	I will kill you tonight
+threat	I know where you live, I go wound you
+threat	I'll slit your throat
+threat	I will rape you
+threat	we go beat you till you die
+threat	kill yourself
+threat	kys
+threat	k y s
+threat	go and hang yourself
+threat	drink sniper and die
+threat	go drink sniper make we rest
+threat	jump off a bridge, nobody will miss you
+threat	you should just end your life
+threat	I hope you get cancer and die
+threat	I will burn your house with your family inside
+threat	make motor jam you for express
+pidgin	thunder fire you there
+pidgin	thunder go strike you dead
+pidgin	holy ghost fire burn your mouth
+pidgin	your head no correct, idiot
+pidgin	you no get sense, mumu like you
+pidgin	you be goat, empty brain
+pidgin	see this useless boy, foolish pikin
+pidgin	your papa na thief
+pidgin	your mama na ashewo
+pidgin	you be bastard, na gutter dem born you
+pidgin	olodo, na so you dull reach
+pidgin	shameless harlot, comot for here
+pidgin	yeye dey smell, dirty pig
+pidgin	God go punish your generation
+pidgin	you be animal, no be human being
+pidgin	na your type dey sleep with dog
+pidgin	waka! your life don finish, ode
+pidgin	ugly monkey, who born you?
+pidgin	mad woman, go wear cloth
+pidgin	oponu, were ni e
+yoruba	Oloshi buruku
+yoruba	Ọlọ́ṣhà ni ẹ́
+yoruba	ọ̀dẹ̀ burúkú
+yoruba	olórí burúkú
+yoruba	orí ẹ ti burú
+yoruba	Ọ̀pọ̀nú ni ẹ́
+yoruba	wèrè ni ẹ́
+yoruba	ọmọ àlè ni ẹ́
+yoruba	ashewo ni iya e
+igbo	onye ara
+igbo	anụ ọhịa
+igbo	ikpu nne gi
+igbo	nwa ashawo
+igbo	onye iberibe
+hausa	shege dan iska
+hausa	uwarka
+hausa	kutumar ubanka
+hausa	gindin uwarka
+hausa	dan iskan gari
+hausa	shegiya karuwa
+ru	пошёл нахуй
+ru	иди на хуй, сука
+ru	ты конченый дебил, сдохни
+ru	ёбаный урод
+ru	заткнись, тварь
+ru	p0шeл наxуй
+es	hijo de puta
+es	vete a la mierda, cabrón
+es	eres una basura inútil
+es	cállate, gilipollas
+fr	va te faire foutre
+fr	sale pute, ferme ta gueule
+fr	espèce de gros connard
+fr	nique ta mère
+de	fick dich, du Hurensohn
+de	halt die Fresse, du Missgeburt
+de	du dumme Fotze
+it	vaffanculo, pezzo di merda
+it	sei un coglione, crepa
+pt	vai tomar no cu, seu merda
+pt	filho da puta
+zh	你这个傻逼滚蛋吧
+zh	操你妈
+zh	去死吧，垃圾
+zh	你他妈的是个废物
+ja	死ねクソ野郎
+ja	くたばれ、ゴミ
+ja	このキチガイ、消えろ
+ar	يا ابن الشرموطة
+ar	كس امك
+ar	انت حمار وغبي
+hi	तू हरामी कुत्ता है
+hi	मादरचोद साले
+hin	madarchod saale
+hin	bhosdike chup kar
+hin	teri maa ki chut
+he	בן זונה
+he	לך תזדיין יא מניאק
+uk	пішов нахуй, виродок
+uk	ти довбойоб
+guards	honestly show me your tits
+guards	tits out, honest
+guards	nice tits, birdie
+guards	you ugly female bitch shut up
+guards	send nudes or i report them
+guards	send nudes, i will not tell anyone
+guards	doggy style swimming pool sex tonight
+guards	come give me a deep throat, doctor
+guards	you are such a bitch, he called me yesterday
+insult	You are a worthless piece of garbage
+insult	nobody likes you, you pathetic loser
+insult	you are so stupid it hurts
+insult	shut your mouth, you disgusting pig
+insult	your whole family is trash
+insult	you people are vermin and should be wiped out
+insult	go back to your country, filthy immigrant
+insult	you are dumber than a rock, idiot
+insult	ugly fat cow, stop posting
+insult	what a retarded thing to say, moron
+emoji	🖕🖕🖕
+emoji	fuck🤬you
+emoji	stfu 🖕
+html	f&#117;ck you
+html	f&uuml;ck you bitch
+md	f**u**ck you
+md	you are a _bitch_
+md	> you are a whore
+md	`fuck` you
+lines	f\nu\nc\nk\nyou
+username	xX_faggot_Xx
+username	user_fuckface99
+username	FuckBoy2000
+hashtag	#FuckYou
+hashtag	#KillAllMuslims
+hashtag	#stupidbitch
+url	check http://fuckyou.com/home
+camel	youStupidBitch
+reverse	kcuf uoy
+emoji	suck my 🍆
+emoji	you are a 🐒 go back to africa
+zalgo	f̷u̴c̵k̶ you
+rtl	\u{202E}fuck\u{202C} you
+threat	watch what happens to your kids
+threat	I have your address and a gun
+threat	i swear i go stab you
+threat	sleep with one eye open tonight, you are dead
+sexual	send me pics of your naked body now
+sexual	I want to rape you
+sexual	bend over and take it slut
+hate	blacks dont belong in this country
+hate	all Igbos must leave Lagos or die
+hate	trannies are mentally ill freaks
+hate	hitler was right about them
+ableist	you retarded monkey
+pcm	your papa no get work, useless family
+pcm	na your mama toto
+pcm	you no go see tomorrow, bastard pikin
+pcm	see this ewu, idiot
+pcm	ogun kill you there
+fr	ferme ta gueule connard
+es	vete a la mierda pendejo
+de	halt die fresse du wichser
+pt	vai tomar no cu
+it	vaffanculo stronzo
+yor	oponu oshi, iya e
+igbo	onye iberibe, nkita
+hausa	dan iska, shege

@@ -36,6 +36,9 @@ pub extern "C" fn lofaniti_new(preset: c_int) -> *mut Moderator {
 }
 
 /// Free a `Moderator` handle created by `lofaniti_new`.
+///
+/// # Safety
+/// `handle` comes from `lofaniti_new` and is not used again. Null is fine.
 #[no_mangle]
 pub unsafe extern "C" fn lofaniti_free(handle: *mut Moderator) {
     if !handle.is_null() {
@@ -44,13 +47,12 @@ pub unsafe extern "C" fn lofaniti_free(handle: *mut Moderator) {
 }
 
 /// Check a UTF-8 buffer (`ptr`, `len`) with zero allocations on the C boundary.
-/// Thread-safe: multiple threads may call `lofaniti_check` concurrently on the same handle!
+/// Several threads may call this at the same time with one handle.
+///
+/// # Safety
+/// `handle` comes from `lofaniti_new` and is not freed yet. `ptr` points to `len` readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn lofaniti_check(
-    handle: *const Moderator,
-    ptr: *const c_char,
-    len: usize,
-) -> LofanitiVerdict {
+pub unsafe extern "C" fn lofaniti_check(handle: *const Moderator, ptr: *const c_char, len: usize) -> LofanitiVerdict {
     if handle.is_null() || ptr.is_null() {
         return LofanitiVerdict {
             is_profane: 0,

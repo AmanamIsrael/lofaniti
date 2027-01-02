@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: The word table matches the dictionaries
+        run: python3 scripts/build_terms.py && git diff --exit-code -- crates/lofaniti/weights/terms.tsv
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The scenario tests fail when more ordinary messages are blocked, or more abuse is missed.
+      - run: cargo test --workspace --locked
+      - run: cargo package -p lofaniti --locked
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: docker build -t lofaniti .
+      - name: The container answers and stops cleanly
+        run: |
+          docker run -d --name lofaniti -p 8088:8088 lofaniti
+          sleep 2
+          docker exec lofaniti /usr/local/bin/lofaniti-server --healthcheck
+          curl -fsS localhost:8088/v1/check -d '{"text":"thunder fire your papa"}' | grep '"action":"block"'
+          docker stop --time 5 lofaniti
+          test "$(docker inspect lofaniti --format '{{.State.ExitCode}}')" = 0

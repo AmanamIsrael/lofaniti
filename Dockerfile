@@ -3,10 +3,9 @@
 FROM rust:1-slim-bookworm AS builder
 WORKDIR /src
 
-# Copy only files needed to compile lofaniti-server (embedded 1.05 MB weights included)
+# The weights are in crates/lofaniti/weights
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-COPY weights ./weights
 
 RUN cargo build --release --locked -p lofaniti-server
 

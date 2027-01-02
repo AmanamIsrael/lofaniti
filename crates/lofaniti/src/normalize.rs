@@ -1,493 +1,302 @@
-//! Zero-allocation single-pass UTF-8 text normalizer for high-volume chat moderation.
+//! Text normalizer. Training reads its features through this same code (`lofaniti features`),
+//! so the model always sees text exactly as production does.
 //!
-//! Handles:
-//! - Ultra-fast ASCII path (context-aware leetspeak, lowercase, 3+ repeat collapse)
-//! - Pure-numeric token protection (e.g. `7175`, `7177135`, `$7175` stay digits instead of `tits`/`titties`)
-//! - Trailing/standalone `!` and `|` protection (`clit!` -> `clit!`, `sh!t` -> `shit`)
-//! - Full UTF-8 path (zero-width/BiDi/variation-selector stripping, combining diacritics strip,
-//!   Unicode space/punctuation/emoji folding, fullwidth & all Mathematical Alphanumeric / Enclosed
-//!   Latin blocks, and Cyrillic/Greek homoglyph folding ONLY when mixed with Latin)
+//! Two stages:
+//! 1. `fold_unicode` (skipped for ASCII): drops invisible characters and accents, turns styled
+//!    letters (`𝖋`, `ꜰ`, `ⓕ`, `ˢ`) into plain ones, and turns emoji into spaces.
+//! 2. `clean_words`: lowercases, decodes leetspeak inside words (`sh1t`, but not `A55` or `5pm`),
+//!    repairs words that mix Latin and Cyrillic lookalikes, and limits repeats to two.
 
-/// Check if an ASCII byte can be part of a leetspeak token.
-#[inline(always)]
-fn is_ascii_leet_tok_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'@' | b'$' | b'+' | b'!' | b'|')
+use unicode_normalization::char::decompose_compatible;
+
+/// Append normalized `input` to `out`. `folded` is replaced with the stage 1 text, which still
+/// has its digits and symbols.
+pub(crate) fn normalize_into(input: &str, folded: &mut String, out: &mut Vec<u8>) {
+    folded.clear();
+    if input.is_ascii() {
+        folded.push_str(input);
+    } else {
+        fold_unicode(input, folded);
+    }
+    clean_words(folded, out);
 }
 
-/// Returns true if a single-digit token at `bytes[start..end]` sits next to a single ASCII letter
-/// separated by an evasion separator (e.g. `b 0 0 b 1 3 s`, `f 4 c k`, `0.l.0.s.h.0`),
-/// as opposed to standalone numbers or spaced digits (`code 7 1 7 5`, `I have 5 apples`).
-#[inline]
-fn has_adjacent_single_letter(bytes: &[u8], start: usize, end: usize) -> bool {
-    if start >= 2 && is_evasion_sep(bytes[start - 1]) && bytes[start - 2].is_ascii_alphabetic() {
-        if start == 2 || !bytes[start - 3].is_ascii_alphanumeric() {
-            return true;
-        }
-    }
-    if end + 2 <= bytes.len() && is_evasion_sep(bytes[end]) && bytes[end + 1].is_ascii_alphabetic() {
-        if end + 2 == bytes.len() || !bytes[end + 2].is_ascii_alphanumeric() {
-            return true;
-        }
-    }
-    false
+/// Normalize into a new `String`. For terms and tools, not for the hot path.
+pub fn normalize(input: &str) -> String {
+    let (mut folded, mut out) = (String::new(), Vec::new());
+    normalize_into(input, &mut folded, &mut out);
+    String::from_utf8(out).expect("the normalizer writes whole characters")
 }
 
-/// Normalize `input` directly into caller-provided `out` slice (zero heap allocations).
-/// Returns the number of valid UTF-8 bytes written.
-#[inline]
-pub fn normalize_into(input: &str, out: &mut [u8]) -> usize {
-    let bytes = input.as_bytes();
-    let max_out = out.len();
-    if bytes.is_empty() || max_out == 0 {
-        return 0;
+fn fold_unicode(input: &str, out: &mut String) {
+    let mut chars = input.chars().peekable();
+    let mut after_flag_letter = false;
+    while let Some(ch) = chars.next() {
+        let flag_letter = flag_letter(ch);
+        match flag_letter {
+            // Two together make a country flag. One alone is a letter used to spell something.
+            Some(letter) => {
+                let paired = after_flag_letter || chars.peek().copied().and_then(self::flag_letter).is_some();
+                out.push(if paired { ' ' } else { letter });
+            }
+            None if ch.is_ascii() => out.push(ch),
+            None => fold_char(ch, out),
+        }
+        after_flag_letter = flag_letter.is_some();
     }
-
-    // Ultra-fast ASCII path (~90%+ of English, Pidgin & Latin chat)
-    if bytes.iter().all(|&b| b < 0x80) {
-        return normalize_ascii_into(bytes, out);
-    }
-
-    normalize_utf8_into(input, out)
 }
 
-#[inline]
-fn normalize_ascii_into(bytes: &[u8], out: &mut [u8]) -> usize {
-    let max_out = out.len();
-    let len = bytes.len();
-    let mut n = 0usize;
-    let mut prev1 = 0u8;
-    let mut prev2 = 0u8;
-    let mut i = 0usize;
-
-    while i < len {
-        let raw = bytes[i];
-        if !is_ascii_leet_tok_byte(raw) {
-            let b = raw;
-            if !(b == prev1 && b == prev2) {
-                if n < max_out {
-                    out[n] = b;
-                    n += 1;
-                    prev2 = prev1;
-                    prev1 = b;
-                } else {
-                    return n;
-                }
-            }
-            i += 1;
-            continue;
-        }
-
-        // Scan contiguous ASCII alphanumeric/leet token so we know if it is pure-numeric
-        // (e.g. `7175`, `$7175`, `7177135`) and where the last alphanumeric byte is (for `!`/`|`).
-        let start = i;
-        let mut has_letter = false;
-        let mut digit_count = 0usize;
-        let mut last_alnum = None;
-        while i < len && is_ascii_leet_tok_byte(bytes[i]) {
-            let c = bytes[i];
-            if c.is_ascii_alphabetic() {
-                has_letter = true;
-                last_alnum = Some(i);
-            } else if c.is_ascii_digit() {
-                digit_count += 1;
-                last_alnum = Some(i);
-            }
-            i += 1;
-        }
-
-        let is_pure_number = !has_letter
-            && (digit_count >= 2
-                || (digit_count == 1
-                    && !has_adjacent_single_letter(bytes, start, i)));
-        for pos in start..i {
-            let raw_b = bytes[pos];
-            let b = if is_pure_number {
-                raw_b
-            } else {
-                match raw_b {
-                    b'A'..=b'Z' => raw_b + 32,
-                    b'@' | b'4' => b'a',
-                    b'3' => b'e',
-                    b'1' => b'i',
-                    b'!' | b'|' => {
-                        // Only treat `!` / `|` as `i` when followed by an alphanumeric inside the same token
-                        // (e.g. `sh!t`, `cl!t`, `sh!!t`, `!diot`), NOT trailing punctuation (`clit!`, `send nudes!`).
-                        if last_alnum.map_or(false, |la| pos < la) {
-                            b'i'
-                        } else {
-                            raw_b
-                        }
-                    }
-                    b'0' => b'o',
-                    b'$' | b'5' => b's',
-                    b'7' | b'+' => b't',
-                    _ => raw_b,
-                }
-            };
-            if b == prev1 && b == prev2 {
-                continue;
-            }
-            if n < max_out {
-                out[n] = b;
-                n += 1;
-                prev2 = prev1;
-                prev1 = b;
-            } else {
-                return n;
-            }
-        }
-    }
-    n
+fn flag_letter(ch: char) -> Option<char> {
+    let offset = (ch as u32).checked_sub(0x1F1E6).filter(|o| *o < 26)?;
+    Some((b'a' + offset as u8) as char)
 }
 
-/// Fold Mathematical Alphanumeric, Letterlike, Enclosed, Squared, and Fullwidth Latin chars to ASCII.
-#[inline]
-fn fold_styled_latin(ch: char) -> char {
-    let cp = ch as u32;
-    match cp {
-        // Fullwidth ASCII (`！`..`～`)
-        0xFF01..=0xFF5E => char::from_u32(cp - 0xFEE0).unwrap_or(ch),
-        // Mathematical Alphanumeric Latin blocks (`1D400..=1D6A3`): 13 contiguous 52-char blocks (A-Z, a-z)
-        0x1D400..=0x1D6A3 => {
-            let offset = (cp - 0x1D400) % 52;
-            let letter = if offset < 26 { offset } else { offset - 26 };
-            char::from_u32(b'a' as u32 + letter).unwrap_or(ch)
+fn fold_char(ch: char, out: &mut String) {
+    if is_invisible(ch) || is_optional_mark(ch) {
+        return;
+    }
+    if let Some(ascii) = latin_lookalike(ch) {
+        out.push_str(ascii);
+        return;
+    }
+    match ch as u32 {
+        0x2018..=0x201B | 0x02BC => out.push('\''),
+        // Accented Latin, dotted Devanagari, superscripts, letterlike symbols, enclosed, mathematical and fullwidth letters.
+        0x00C0..=0x024F
+        | 0x0958..=0x095F
+        | 0x02B0..=0x02FF
+        | 0x1D00..=0x1DBF
+        | 0x1E00..=0x1EFF
+        | 0x2070..=0x209C
+        | 0x2100..=0x214F
+        | 0x2460..=0x24FF
+        | 0xFB00..=0xFB06
+        | 0xFF01..=0xFF5E
+        | 0x1D400..=0x1D7FF
+        | 0x1F100..=0x1F12F => decompose_compatible(ch, |c| {
+            if !is_optional_mark(c) {
+                out.extend(c.to_lowercase());
+            }
+        }),
+        // White-on-black and squared letters have no decomposition in Unicode.
+        cp @ (0x1F130..=0x1F149 | 0x1F150..=0x1F169 | 0x1F170..=0x1F189) => {
+            out.push((b'a' + ((cp - 0x1F130) % 32) as u8) as char);
         }
-        // Mathematical Alphanumeric Digits (`1D7CE..=1D7FF`): 5 contiguous 10-digit blocks
-        0x1D7CE..=0x1D7FF => {
-            let d = (cp - 0x1D7CE) % 10;
-            char::from_u32(b'0' as u32 + d).unwrap_or(ch)
-        }
-        // Letterlike symbols filling holes in Math Script / Fraktur / Double-Struck / Italic
-        0x2102 | 0x212D => 'c',
-        0x210B | 0x210C | 0x210D | 0x210E => 'h',
-        0x2110 | 0x2111 => 'i',
-        0x2112 => 'l',
-        0x2115 => 'n',
-        0x2119 => 'p',
-        0x211A => 'q',
-        0x211B | 0x211C | 0x211D => 'r',
-        0x2124 | 0x2128 => 'z',
-        0x212C => 'b',
-        0x212F | 0x2130 => 'e',
-        0x2131 => 'f',
-        0x2133 => 'm',
-        0x2134 => 'o',
-        // Enclosed Alphanumerics (`Ⓐ`..`Ⓩ`, `ⓐ`..`ⓩ`)
-        0x24B6..=0x24CF => char::from_u32(b'a' as u32 + (cp - 0x24B6)).unwrap_or(ch),
-        0x24D0..=0x24E9 => char::from_u32(b'a' as u32 + (cp - 0x24D0)).unwrap_or(ch),
-        // Squared / Negative Circled / Negative Squared Latin (`🄰`..`🅉`, `🅐`..`🅩`, `🅰`..`🆉`)
-        0x1F130..=0x1F149 => char::from_u32(b'a' as u32 + (cp - 0x1F130)).unwrap_or(ch),
-        0x1F150..=0x1F169 => char::from_u32(b'a' as u32 + (cp - 0x1F150)).unwrap_or(ch),
-        0x1F170..=0x1F189 => char::from_u32(b'a' as u32 + (cp - 0x1F170)).unwrap_or(ch),
+        0x1F595 => out.push_str(" middlefinger "),
+        0x00A0 | 0x1680 | 0x2022 | 0x2000..=0x200A | 0x202F | 0x205F | 0x2800 | 0x3000 => out.push(' '),
+        0x2010..=0x2015 | 0x2212 => out.push('-'),
+        0x201C..=0x201F | 0x00AB | 0x00BB => out.push('"'),
+        0x00B7 | 0x2026 | 0x3001 | 0x3002 | 0x0964 | 0x0965 | 0x06D4 | 0x1362 => out.push('.'),
+        0x060C | 0x061B | 0x1363..=0x1366 => out.push(','),
+        0x00BF | 0x061F | 0x1367 => out.push('?'),
+        0x00A1 => out.push('!'),
+        0x1361 | 0x2039 | 0x203A => out.push(' '),
+        0x05BE => out.push('-'),
+        // Arrows, symbols, dingbats and emoji.
+        0x2190..=0x2BFF | 0x1F000..=0x1FAFF => out.push(' '),
+        _ => out.extend(ch.to_lowercase().filter(|c| !is_optional_mark(*c))),
+    }
+}
+
+/// Characters that take no space on screen: joiners, direction marks, fillers, variation selectors, tags.
+fn is_invisible(ch: char) -> bool {
+    matches!(ch as u32,
+        0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F
+        | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F
+        | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
+}
+
+/// Marks that decorate a word without changing it: accents, Hebrew points, Arabic vowels.
+/// Indic vowel signs are not here. They are part of the spelling.
+fn is_optional_mark(ch: char) -> bool {
+    matches!(ch as u32,
+        0x0300..=0x036F | 0x0483..=0x0489 | 0x0591..=0x05BD | 0x05BF | 0x05C1..=0x05C2
+        | 0x05C4..=0x05C5 | 0x05C7 | 0x0610..=0x061A | 0x0640 | 0x064B..=0x065F | 0x0670
+        | 0x093C | 0x06D6..=0x06DC | 0x06DF..=0x06E4 | 0x06E7..=0x06E8 | 0x06EA..=0x06ED
+        | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F)
+}
+
+/// Letters that look Latin but that Unicode does not decompose: small capitals, strokes, hooks, Armenian.
+fn latin_lookalike(ch: char) -> Option<&'static str> {
+    Some(match ch {
+        'ᴀ' | 'ɑ' | 'Ɑ' | 'ⱥ' | 'Ⱥ' => "a",
+        'ʙ' | 'ƀ' | 'Ƀ' | 'ɓ' | 'Ɓ' => "b",
+        'ᴄ' | 'ƈ' | 'Ƈ' | 'ȼ' | 'Ȼ' | 'ɕ' | 'ϲ' | 'Ϲ' => "c",
+        'ᴅ' | 'đ' | 'Đ' | 'ɗ' | 'Ɗ' | 'ɖ' | 'Ɖ' | 'ð' | 'Ð' | 'ԁ' | 'Ԁ' => "d",
+        'ᴇ' | 'ɛ' | 'Ɛ' | 'ǝ' | 'Ǝ' | 'ə' | 'Ə' | 'ɇ' | 'Ɇ' => "e",
+        'ꜰ' | 'ƒ' | 'Ƒ' => "f",
+        'ɢ' | 'ɡ' | 'ɠ' | 'Ɠ' | 'ǥ' | 'Ǥ' | 'ց' => "g",
+        'ʜ' | 'ħ' | 'Ħ' | 'ɦ' | 'հ' | 'ի' => "h",
+        'ɪ' | 'ı' | 'ɨ' | 'Ɨ' | 'ɩ' => "i",
+        'ᴊ' | 'ɉ' | 'ȷ' | 'ϳ' | 'յ' => "j",
+        'ᴋ' | 'ƙ' | 'Ƙ' | 'ĸ' => "k",
+        'ʟ' | 'ł' | 'Ł' | 'ƚ' | 'ɫ' | 'ɭ' => "l",
+        'ᴍ' | 'ɱ' => "m",
+        'ɴ' | 'ɲ' | 'Ɲ' | 'ŋ' | 'Ŋ' | 'ƞ' | 'ո' => "n",
+        'ᴏ' | 'ø' | 'Ø' | 'ɔ' | 'Ɔ' | 'ɵ' | 'օ' | 'Օ' => "o",
+        'ᴘ' | 'ƥ' | 'Ƥ' => "p",
+        'ʀ' | 'ɍ' | 'ɾ' | 'ɽ' => "r",
+        'ꜱ' | 'ʂ' | 'ȿ' => "s",
+        'ᴛ' | 'ŧ' | 'Ŧ' | 'ƭ' | 'ʈ' => "t",
+        'ᴜ' | 'ʉ' | 'Ʉ' | 'ս' | 'Ս' => "u",
+        'ᴠ' | 'ʋ' | 'Ʋ' | 'ⱱ' => "v",
+        'ᴡ' | 'ɯ' | 'ա' => "w",
+        'ʏ' | 'ƴ' | 'Ƴ' | 'ɏ' => "y",
+        'ᴢ' | 'ƶ' | 'Ƶ' | 'ȥ' => "z",
+        'æ' | 'Æ' => "ae",
+        'œ' | 'Œ' => "oe",
+        _ => return None,
+    })
+}
+
+/// Cyrillic and Greek letters that look like a Latin letter.
+pub fn confusable_to_latin(ch: char) -> Option<u8> {
+    Some(match ch {
+        'а' | 'α' => b'a',
+        'е' | 'ε' => b'e',
+        'о' | 'ο' => b'o',
+        'р' | 'ρ' => b'p',
+        'с' => b'c',
+        'у' => b'y',
+        'х' | 'χ' => b'x',
+        'і' | 'ι' => b'i',
+        'ј' => b'j',
+        'һ' => b'h',
+        'ѕ' => b's',
+        'к' | 'κ' => b'k',
+        'м' => b'm',
+        'т' | 'τ' => b't',
+        _ => return None,
+    })
+}
+
+fn latin_to_cyrillic(ch: char) -> char {
+    match ch {
+        'a' => 'а',
+        'e' => 'е',
+        'o' | '0' => 'о',
+        'p' => 'р',
+        'c' => 'с',
+        'y' => 'у',
+        'x' => 'х',
+        'k' => 'к',
+        'm' => 'м',
+        't' => 'т',
+        'h' => 'н',
+        'b' => 'в',
+        '3' => 'з',
         _ => ch,
     }
 }
 
-/// Map a single Cyrillic/Greek Latin-confusable lowercase char to its ASCII lookalike.
-#[inline(always)]
-pub fn fold_confusable_char(lc: char) -> Option<u8> {
-    match lc {
-        '\u{0430}' | '\u{03B1}' => Some(b'a'),
-        '\u{0435}' | '\u{03B5}' => Some(b'e'),
-        '\u{043E}' | '\u{03BF}' => Some(b'o'),
-        '\u{0440}' | '\u{03C1}' => Some(b'p'),
-        '\u{0441}' => Some(b'c'),
-        '\u{0443}' => Some(b'y'),
-        '\u{0445}' => Some(b'x'),
-        '\u{0456}' | '\u{03B9}' => Some(b'i'),
-        '\u{0458}' => Some(b'j'),
-        '\u{04BB}' => Some(b'h'),
-        '\u{0455}' => Some(b's'),
-        '\u{043A}' => Some(b'k'),
-        '\u{043C}' => Some(b'm'),
-        '\u{0442}' => Some(b't'),
-        _ => None,
+pub(crate) fn is_leet_symbol(b: u8) -> bool {
+    matches!(b, b'@' | b'$' | b'+' | b'!' | b'|')
+}
+
+/// The letter a digit or symbol stands for. `8`, `9`, `2` and `6` have no common reading.
+pub(crate) fn leet_letter(b: u8) -> Option<u8> {
+    Some(match b {
+        b'@' | b'4' => b'a',
+        b'3' => b'e',
+        b'1' | b'!' | b'|' => b'i',
+        b'0' => b'o',
+        b'$' | b'5' => b's',
+        b'7' | b'+' => b't',
+        _ => return None,
+    })
+}
+
+fn is_word_char(ch: char) -> bool {
+    if ch.is_ascii() {
+        ch.is_ascii_alphanumeric() || is_leet_symbol(ch as u8)
+    } else {
+        ch.is_alphanumeric()
     }
 }
 
-#[inline]
-fn is_stripped_invisible_or_mark(cp: u32) -> bool {
-    matches!(
-        cp,
-        // Zero-width, directional marks, BiDi isolates, soft hyphen, combining grapheme joiner,
-        // Hangul fillers, and emoji variation selectors
-        0x200B..=0x200F
-            | 0x202A..=0x202E
-            | 0x2060..=0x2069
-            | 0xFEFF
-            | 0x00AD
-            | 0x034F
-            | 0x180E
-            | 0x3164
-            | 0xFFA0
-            | 0xFE00..=0xFE0F
-            // Combining non-spacing marks (Mn): Latin diacritics, Hebrew/Arabic harakat, Devanagari matras
-            | 0x0300..=0x036F
-            | 0x0591..=0x05BD
-            | 0x05BF
-            | 0x05C1..=0x05C2
-            | 0x05C4..=0x05C5
-            | 0x05C7
-            | 0x0610..=0x061A
-            | 0x064B..=0x065F
-            | 0x0670
-            | 0x06D6..=0x06ED
-            | 0x0900..=0x0902
-            | 0x093A
-            | 0x093C
-            | 0x0941..=0x0948
-            | 0x094D
-            | 0x0951..=0x0957
-            | 0x0962..=0x0963
-    )
+/// Writes characters and drops the third and later copies in a row (`fuuuuck` -> `fuuck`).
+struct Writer<'a> {
+    out: &'a mut Vec<u8>,
+    last: [char; 2],
 }
 
-#[inline]
-fn fold_unicode_punct_or_emoji(ch: char) -> char {
-    let cp = ch as u32;
-    match cp {
-        // Unicode whitespace -> ASCII space
-        0x00A0 | 0x1680 | 0x2000..=0x200A | 0x202F | 0x205F | 0x3000 => ' ',
-        // Unicode hyphens & dashes (`‐`, `‑`, `‒`, `–`, `—`, `―`) -> `-`
-        0x2010..=0x2015 => '-',
-        // Curly single quotes / apostrophes (`‘`, `’`, `‚`, `‛`) -> `'`
-        0x2018..=0x201B => '\'',
-        // Curly double quotes & guillemets (`“`, `”`, `„`, `‟`, `«`, `»`) -> `"`
-        0x201C..=0x201F | 0x00AB | 0x00BB => '"',
-        // Ellipsis & CJK punctuation (`…`, `、`, `。`) -> `.`
-        0x2026 | 0x3001 | 0x3002 => '.',
-        // Arrows, math symbols, dingbats, geometric shapes, misc symbols & emojis -> space
-        // (Styled Latin letters in 0x2100..=0x2134, 0x24B6..=0x24E9, 0x1F130..=0x1F189 are folded BEFORE this!)
-        0x2190..=0x2BFF | 0x1F000..=0x1FAFF => ' ',
-        _ => ch,
+impl Writer<'_> {
+    fn push(&mut self, ch: char) {
+        if self.last == [ch, ch] {
+            return;
+        }
+        self.last = [self.last[1], ch];
+        if ch.is_ascii() {
+            self.out.push(ch as u8);
+        } else {
+            self.out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
+        }
     }
 }
 
-fn normalize_utf8_into(input: &str, out: &mut [u8]) -> usize {
-    let max_out = out.len();
-    let bytes = input.as_bytes();
-
-    // Only apply Cyrillic/Greek -> Latin homoglyph folding when the text actually mixes Latin letters!
-    // Keeps authentic Russian/Ukrainian/Greek/Arabic/CJK/Amharic intact.
-    let has_latin = bytes.iter().any(|b| b.is_ascii_alphabetic())
-        || input.chars().any(|ch| {
-            let f = fold_styled_latin(ch);
-            f.is_ascii_alphabetic()
-                || matches!(
-                    ch,
-                    'á' | 'à'
-                        | 'â'
-                        | 'ä'
-                        | 'ã'
-                        | 'å'
-                        | 'é'
-                        | 'è'
-                        | 'ê'
-                        | 'ë'
-                        | 'í'
-                        | 'ì'
-                        | 'î'
-                        | 'ï'
-                        | 'ó'
-                        | 'ò'
-                        | 'ô'
-                        | 'ö'
-                        | 'õ'
-                        | 'ú'
-                        | 'ù'
-                        | 'û'
-                        | 'ü'
-                        | 'ñ'
-                        | 'ç'
-                        | 'Á'
-                        | 'À'
-                        | 'Â'
-                        | 'Ä'
-                        | 'Ã'
-                        | 'Å'
-                        | 'É'
-                        | 'È'
-                        | 'Ê'
-                        | 'Ë'
-                        | 'Í'
-                        | 'Ì'
-                        | 'Î'
-                        | 'Ï'
-                        | 'Ó'
-                        | 'Ò'
-                        | 'Ô'
-                        | 'Ö'
-                        | 'Õ'
-                        | 'Ú'
-                        | 'Ù'
-                        | 'Û'
-                        | 'Ü'
-                        | 'Ñ'
-                        | 'Ç'
-                )
-        });
-
-    let mut n = 0usize;
-    let mut prev1 = '\0';
-    let mut prev2 = '\0';
-    let mut tmp = [0u8; 4];
-
-    // Collect folded chars for tiny lookahead on `!`/`|` and pure-numeric runs without heap alloc
-    // when input is typical chat size; otherwise stream directly.
-    let chars: Vec<char> = input
-        .chars()
-        .filter(|&ch| !is_stripped_invisible_or_mark(ch as u32))
-        .map(|ch| {
-            let s = fold_styled_latin(ch);
-            if s != ch {
-                s
-            } else {
-                fold_unicode_punct_or_emoji(ch)
-            }
-        })
-        .collect();
-
-    let clen = chars.len();
-    let mut idx = 0usize;
-    while idx < clen {
-        let ch = chars[idx];
-        // Handle ASCII alphanumeric/leet token runs with exact same context-aware rules as ASCII path
-        if has_latin && ch.is_ascii() && is_ascii_leet_tok_byte(ch as u8) {
-            let start = idx;
-            let mut tok_has_letter = false;
-            let mut digit_count = 0usize;
-            let mut last_alnum = None;
-            while idx < clen && chars[idx].is_ascii() && is_ascii_leet_tok_byte(chars[idx] as u8) {
-                let c = chars[idx] as u8;
-                if c.is_ascii_alphabetic() {
-                    tok_has_letter = true;
-                    last_alnum = Some(idx);
-                } else if c.is_ascii_digit() {
-                    digit_count += 1;
-                    last_alnum = Some(idx);
-                }
-                idx += 1;
-            }
-            // If immediately adjacent to a non-ASCII Cyrillic/Greek confusable or accented Latin char
-            // (e.g. `fuсk`, `f!сk`, `ѕh1t`), treat the token as having letters and extend `last_alnum`.
-            let left_conf = start > 0
-                && chars[start - 1]
-                    .to_lowercase()
-                    .next()
-                    .and_then(fold_confusable_char)
-                    .is_some();
-            let right_conf = idx < clen
-                && chars[idx]
-                    .to_lowercase()
-                    .next()
-                    .and_then(fold_confusable_char)
-                    .is_some();
-            if left_conf || right_conf {
-                tok_has_letter = true;
-                if right_conf {
-                    last_alnum = Some(idx);
-                }
-            }
-
-            let is_pure_number = !tok_has_letter && digit_count >= 2;
-            for pos in start..idx {
-                let raw_b = chars[pos] as u8;
-                let mapped = if is_pure_number {
-                    raw_b as char
-                } else {
-                    match raw_b {
-                        b'A'..=b'Z' => (raw_b + 32) as char,
-                        b'@' | b'4' => 'a',
-                        b'3' => 'e',
-                        b'1' => 'i',
-                        b'!' | b'|' => {
-                            if last_alnum.map_or(false, |la| pos < la) {
-                                'i'
-                            } else {
-                                raw_b as char
-                            }
-                        }
-                        b'0' => 'o',
-                        b'$' | b'5' => 's',
-                        b'7' | b'+' => 't',
-                        _ => raw_b as char,
-                    }
-                };
-                if mapped == prev1 && mapped == prev2 {
-                    continue;
-                }
-                if n < max_out {
-                    out[n] = mapped as u8;
-                    n += 1;
-                    prev2 = prev1;
-                    prev1 = mapped;
-                } else {
-                    return n;
-                }
-            }
+fn clean_words(text: &str, out: &mut Vec<u8>) {
+    let mut w = Writer { out, last: ['\0'; 2] };
+    let mut rest = text;
+    while let Some(ch) = rest.chars().next() {
+        if !is_word_char(ch) {
+            w.push(ch);
+            rest = &rest[ch.len_utf8()..];
             continue;
         }
-
-        for lc in ch.to_lowercase() {
-            let mapped = if has_latin {
-                if let Some(c) = fold_confusable_char(lc) {
-                    c as char
-                } else {
-                    match lc {
-                        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
-                        'é' | 'è' | 'ê' | 'ë' => 'e',
-                        'í' | 'ì' | 'î' | 'ï' => 'i',
-                        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
-                        'ú' | 'ù' | 'û' | 'ü' => 'u',
-                        'ñ' => 'n',
-                        'ç' => 'c',
-                        _ => lc,
-                    }
-                }
-            } else {
-                lc
-            };
-
-            if mapped == prev1 && mapped == prev2 {
-                continue;
-            }
-            let enc = mapped.encode_utf8(&mut tmp).as_bytes();
-            if n + enc.len() <= max_out {
-                out[n..n + enc.len()].copy_from_slice(enc);
-                n += enc.len();
-                prev2 = prev1;
-                prev1 = mapped;
-            } else {
-                return n;
-            }
-        }
-        idx += 1;
+        let end = rest.find(|c| !is_word_char(c)).unwrap_or(rest.len());
+        let (word, tail) = rest.split_at(end);
+        clean_word(word, &mut w);
+        rest = tail;
     }
-    n
 }
 
-/// Collapse all consecutive identical ASCII bytes (`fuuuuck -> fuk`, `oloshiii -> oloshi`) into `out`.
-#[inline]
+fn clean_word(word: &str, w: &mut Writer<'_>) {
+    let has_latin = word.bytes().any(|b| b.is_ascii_alphabetic());
+    if !has_latin {
+        word.chars().for_each(|ch| w.push(ch));
+        return;
+    }
+    // `наxуй` has letters that only Cyrillic has, so its Latin letters are the fakes.
+    let is_cyrillic = !word.is_ascii()
+        && word.chars().any(|c| matches!(c, '\u{0400}'..='\u{04FF}') && confusable_to_latin(c).is_none());
+    if is_cyrillic {
+        word.chars().for_each(|ch| w.push(latin_to_cyrillic(ch.to_ascii_lowercase())));
+        return;
+    }
+    // `f|u|c|k`: the symbols only keep the letters apart.
+    let b = word.as_bytes();
+    if b.len() >= 5
+        && is_leet_symbol(b[1])
+        && b.iter().enumerate().all(|(i, c)| (i % 2 == 1 && *c == b[1]) || (i % 2 == 0 && c.is_ascii_alphabetic()))
+    {
+        word.chars().for_each(|ch| w.push(ch.to_ascii_lowercase()));
+        return;
+    }
+    // Digits and symbols stand for letters only between letters: `sh1t` and `a$$hole`, not `A55` or `7pm`.
+    let is_letter = |c: char| c.is_ascii_alphabetic() || confusable_to_latin(c).is_some();
+    let first = word.find(is_letter).unwrap_or(0);
+    let last = word.rfind(is_letter).unwrap_or(0);
+    for (i, ch) in word.char_indices() {
+        let mapped = if ch.is_ascii_alphabetic() {
+            ch.to_ascii_lowercase()
+        } else if ch.is_ascii() {
+            let inside = first < i && i < last;
+            leet_letter(ch as u8).filter(|_| inside).map_or(ch, char::from)
+        } else {
+            confusable_to_latin(ch).map_or(ch, char::from)
+        };
+        w.push(mapped);
+    }
+}
+
+/// Remove every repeat (`boobies` -> `bobies`, `oloshiii` -> `oloshi`). Returns the length written.
 pub fn collapse_repeats_into(tok: &[u8], out: &mut [u8]) -> usize {
-    let mut n = 0usize;
-    let mut prev = 0u8;
+    let mut n = 0;
     for &b in tok {
-        if b != prev {
-            if n < out.len() {
-                out[n] = b;
-                n += 1;
-                prev = b;
-            } else {
-                break;
-            }
+        if (n == 0 || out[n - 1] != b) && n < out.len() {
+            out[n] = b;
+            n += 1;
         }
     }
     n
-}
-
-/// Check if a byte is an ASCII word separator used in spacing evasion (`f u c k`, `s.h.i.t`, `b-i-t-c-h`, `c/l/i/t`).
-#[inline(always)]
-pub fn is_evasion_sep(b: u8) -> bool {
-    matches!(b, b' ' | b'.' | b'_' | b'-' | b'*' | b'\t' | b'/' | b',' | b'~')
 }

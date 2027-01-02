@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Phase 2b: Build comprehensive, cross-language-audited dictionaries for lofaniti.
-Produces clean, human-readable JSON dictionaries in dictionaries/:
+Produces draft JSON dictionaries in datasets/clean/dictionaries_draft/:
   - en.json (merged SurgeAI + dsojevic + LDNOOBW/en, severity-tiered, exception-guarded)
   - pcm.json (comprehensive Nigerian Pidgin profanity, curses, code-switched Yor/Ibo/Hau + benign allowlist)
   - multilingual.json (25 LDNOOBW langs + Yor/Ibo/Hau/Swa, cross-audited against clean 20-lang corpus!)
@@ -17,7 +17,8 @@ import pyarrow.parquet as pq
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "datasets", "raw")
 CLEAN = os.path.join(ROOT, "datasets", "clean")
-DICT_DIR = os.path.join(ROOT, "dictionaries")
+# The files in dictionaries/ are reviewed by hand. This script writes drafts to compare with them.
+DICT_DIR = os.path.join(CLEAN, "dictionaries_draft")
 os.makedirs(DICT_DIR, exist_ok=True)
 
 WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)

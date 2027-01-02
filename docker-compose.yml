@@ -11,7 +11,7 @@ services:
       LOFANITI_ADDR: "0.0.0.0:8088"
       # Policy preset: balanced (default) | strict | permissive
       LOFANITI_PRESET: "${LOFANITI_PRESET:-balanced}"
-      # Optional comma-separated custom words (lowercase)
+      # Optional words and phrases, separated by commas
       LOFANITI_ALLOWLIST: "${LOFANITI_ALLOWLIST:-}"
       LOFANITI_BLOCKLIST: "${LOFANITI_BLOCKLIST:-}"
       # Optional API key for /v1/* endpoints (Bearer or X-API-Key header)

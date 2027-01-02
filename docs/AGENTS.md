@@ -2,7 +2,7 @@
 
 This guide is for two workflows:
 1. **AI coding agents** (Claude Code, Cursor, Codex, Antigravity, Windsurf) integrating `lofaniti` into your codebase.
-2. **Runtime LLM agents** calling `lofaniti` as a sub-millisecond guardrail or moderation tool.
+2. **Runtime LLM agents** that call `lofaniti` as a guardrail or moderation tool.
 
 ---
 
@@ -21,7 +21,8 @@ Add content moderation using lofaniti (running at http://localhost:8088 via Dock
   - "allow" -> deliver normally
   - "flag"  -> allow or blur + log to moderation queue
   - "block" -> reject with HTTP 400 / moderation notice; log severity, tier, matched
-- Fail-open or fail-closed on network timeout (set HTTP timeout <= 200ms since lofaniti responds in <1ms).
+- Errors: a request that lofaniti cannot read gets 4xx, never "allow". Check the status before you read "action".
+- Decide what happens when the server does not answer: let the message through, or hold it. Set the HTTP timeout to 200 ms or less.
 ```
 
 Agents can also auto-discover the live schema at runtime via `GET http://localhost:8088/openapi.json`.
@@ -30,7 +31,7 @@ Agents can also auto-discover the live schema at runtime via `GET http://localho
 
 ## 2. LLM Guardrail Pattern (Pre-Prompt & Post-Response)
 
-Run `lofaniti` **before** calling an expensive LLM (rejects abusive prompts in `~10 µs` before burning tokens) and **after** generation (prevents toxic outputs from reaching users):
+Run `lofaniti` **before** calling an expensive LLM (rejects abusive prompts before they cost tokens) and **after** generation (prevents toxic outputs from reaching users):
 
 ### Python Guardrail Middleware
 ```python
@@ -52,7 +53,7 @@ def guard_text(text: str) -> dict:
     return r.json()
 
 def safe_agent_turn(user_message: str, call_llm) -> str:
-    # 1. Pre-LLM input check (~10 us)
+    # 1. Check the input
     in_verdict = guard_text(user_message)
     if in_verdict["action"] == "block":
         return "Your message violated our community safety policy."
@@ -60,7 +61,7 @@ def safe_agent_turn(user_message: str, call_llm) -> str:
     # 2. Run LLM / agent
     reply = call_llm(user_message)
 
-    # 3. Post-LLM output check
+    # 3. Check the output
     out_verdict = guard_text(reply)
     if out_verdict["action"] == "block":
         return "I can't share that response."
@@ -131,7 +132,9 @@ Tool handler:
 
 ## 4. Production Tips for Agent & Chat Systems
 
-- **Use `/v1/batch` for multi-message context** (e.g., scanning an entire thread, RAG retrieved chunks, or a chat window in one round-trip).
-- **Tune per environment without rebuilding:** set `LOFANITI_PRESET=strict` for youth/brand-safe bots, `balanced` for general chat, or `permissive` for adult gaming communities, and pass domain terms in `LOFANITI_ALLOWLIST` (e.g. `headshot,kill,respawn`).
-- **Keep timeouts tight (`100–250 ms`):** inference itself is `1–25 µs` (even on modest CPUs), so a short timeout protects your agent loop if the sidecar restarts.
-- **Sidecar deployment:** in Kubernetes or Docker Compose, run `lofaniti` as a `64 MB` sidecar on `localhost:8088` so network RTT stays under `~100 µs`.
+- **Use `/v1/batch` for many messages**, for example a whole thread or the chunks that a search returned.
+- **Choose a preset with `LOFANITI_PRESET`.** Use `strict` for children and brands, `balanced` for general chat, and `permissive` for adult communities.
+- **Put the words of your product in `LOFANITI_ALLOWLIST`**, for example `headshot,respawn`.
+- **Treat `flag` as its own case.** It means doubtful. Blur the message, or send it to a person.
+- **Do not use lofaniti to find people in danger.** It lets most messages about self-harm through, so that people can ask for help. It does not recognise them.
+- **Run it next to your app.** The server uses a few MB of memory, and 64 MB is a safe limit for the container.

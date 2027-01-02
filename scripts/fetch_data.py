@@ -17,6 +17,13 @@ LDNOOBW_LANGS = [
     "it", "ja", "ko", "nl", "no", "pl", "pt", "ru", "sv", "th", "tr", "zh"
 ]
 AFRIHATE_EXTRA_LANGS = ["yor", "ibo", "hau", "swa"]
+MASSIVE_LANGS = ["am", "ar", "de", "en", "es", "fr", "he", "hi", "it", "ja", "ru", "sw", "zh-CN"]
+MASAKHANEWS_LANGS = ["pcm", "yor", "ibo", "hau", "swa", "amh", "eng"]
+SIB200_LANGS = [
+    "amh_Ethi", "arb_Arab", "deu_Latn", "eng_Latn", "spa_Latn", "fra_Latn", "heb_Hebr", "hin_Deva", "ita_Latn",
+    "jpn_Jpan", "rus_Cyrl", "swh_Latn", "zho_Hans", "tat_Cyrl", "ukr_Cyrl", "yor_Latn", "ibo_Latn", "hau_Latn"
+]
+TATOEBA_LANGS = ["ara", "cmn", "deu", "eng", "fra", "heb", "hin", "ita", "jpn", "rus", "spa", "swh", "tat", "ukr"]
 
 
 def download(url: str, dst: str) -> tuple[str, int]:
@@ -91,6 +98,25 @@ def main():
             f"List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/master/{lang}"
         )
         jobs.append((url, os.path.join(DATA, "dictionaries", "ldnoobw", f"{lang}.txt")))
+
+    # 7. Ordinary text, to train and measure what nobody should be blocked for.
+    # SIB-200 (CC BY-SA) and AfriSenti (CC BY-NC-SA) are for evaluation only. train.py does not read them.
+    hf = "https://huggingface.co/datasets"
+    for split in ("train", "test"):
+        for lang in MASSIVE_LANGS:
+            url = f"{hf}/mteb/amazon_massive_intent/resolve/main/{split}/{lang}.json.gz"
+            jobs.append((url, os.path.join(DATA, "massive", f"{lang}_{split}.json.gz")))
+        for lang in MASAKHANEWS_LANGS:
+            url = f"{hf}/masakhane/masakhanews/resolve/main/data/{lang}/{split}.tsv"
+            jobs.append((url, os.path.join(DATA, "masakhanews", f"{lang}_{split}.tsv")))
+        for lang in SIB200_LANGS:
+            url = f"{hf}/Davlan/sib200/resolve/main/data/{lang}/{split}.tsv"
+            jobs.append((url, os.path.join(DATA, "sib200", f"{lang}_{split}.tsv")))
+    for split in ("dev", "test"):
+        jobs.append((f"{hf}/masakhane/afrisenti/resolve/main/data/pcm/{split}.tsv", os.path.join(DATA, "afrisenti", f"pcm_{split}.tsv")))
+    for lang in TATOEBA_LANGS:
+        url = f"https://downloads.tatoeba.org/exports/per_language/{lang}/{lang}_sentences.tsv.bz2"
+        jobs.append((url, os.path.join(DATA, "tatoeba", f"{lang}.tsv.bz2")))
 
     print(f"Fetching {len(jobs)} files...")
     with ThreadPoolExecutor(max_workers=10) as ex:

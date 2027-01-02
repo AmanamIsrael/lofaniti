@@ -1,14 +1,5 @@
-.git
-.venv
-target
-datasets
-models
-baselines
-bench
-scripts
-dictionaries
-docs
-README.md
-LICENSE-MIT
-*.so
-__pycache__
+# Only the crates are needed to build the server
+*
+!Cargo.toml
+!Cargo.lock
+!crates

@@ -1,117 +1,212 @@
-# lofaniti
+<h1 align="center">lofaniti</h1>
 
-**Sub-microsecond to microsecond multilingual profanity & toxicity moderation in Rust** — built for high-volume chat infrastructure, with native **Nigerian Pidgin (`pcm`)** and **20-language** support.
+<p align="center">
+  Finds profanity and abuse in chat messages, on your own CPU, in microseconds.<br>
+  Built for Nigerian Pidgin first, with English and 18 other languages.
+</p>
 
-## Why lofaniti?
+<p align="center">
+  <img src="docs/images/playground.png" width="640" alt="The lofaniti playground with six messages. Two are blocked, one is flagged and three are allowed.">
+</p>
 
-- **Nanoseconds to microseconds on CPU:** `322 ns` P50 (English), `566 ns` P50 (Nigerian Pidgin), **451,900+ req/s** on 4 threads — zero heap allocations on the hot path.
-- **Zero runtime dependencies by default:** `1.05 MB` embedded binary weights (Tier 0 + Tier 1), `Send + Sync`, works as a Rust crate, C-ABI `.so`, CLI, or HTTP server.
-- **Built for real chat evasion & context:** Handles leetspeak, Cyrillic/Greek homoglyphs, zero-width chars, repeat stretching, spaced letters, **audited Metaphone-lite phonetic evasions** (`sok ma dik`, `thunda faya ur papa`, `motha foka`), buried swears in long messages (**100% dilution recall**), Scunthorpe traps (**0.0% FPR**), causal verb-object context (`kill the server`/`kill the chken` → `0.0%` clean FPR vs `go kill yourself`/`i will kill you` → `BLOCK`), and everyday Nigerian Pidgin / short chat (**0.0% FPR**).
-- **Optional Tier 2 ONNX cascade (`--features onnx`):** Escalates only the uncertain global-language margin to INT8 `DistilBERT-Multilingual`, routed by an 8 KB language-group detector (`98%` accuracy) so African languages and Pidgin never degrade.
+## Why lofaniti
 
-## Live API Examples (`POST /v1/check`, Pure Rust Tier 0+1, Zero ONNX)
+- **It knows Nigerian chat.** It blocks `thunder fire your papa` and `4sh@wo`. It allows `no wahala`, `sapa` and `Niger State`.
+- **It sees through disguises.** `f u c k`, `f***`, `sh1t`, `fu𝐜k`, Cyrillic lookalikes, invisible characters, stretched words and spelling by ear (`sok ma dik`) all count.
+- **It leaves ordinary messages alone.** It blocks 0.1% of everyday requests in 13 languages, and 0.1% of African news headlines.
+- **It is fast.** A short Pidgin message takes about 1.7 µs on one core of an Apple M3 Pro. A 64 KB message takes less than 10 ms.
+- **It is small and private.** The word lists and the model are 1.1 MB, inside the binary. Messages never leave your machine.
 
-2 clean (`false`) + 3 profane/toxic (`true`) live responses per language — **25/25 verified**:
+## What it does
 
-| Lang | Input | `is_profane` | Action | Score | Tier |
-|---|---|---:|---|---:|---|
-| **Pidgin (`pcm`)** | `How far my guy, no wahala, I dey go Lekki go chop jollof.` | `false` | `allow` | `0.24` | `tier1_multilingual` |
-| **Pidgin (`pcm`)** | `Omo sapa dey hold me this month abeg, make salary enter sharpaly!` | `false` | `allow` | `0.09` | `tier1_multilingual` |
-| **Pidgin (`pcm`)** | `thunder fire your papa, you be useless ashawo` | `true` | `block` | `0.99` | `tier0_phrase` |
-| **Pidgin (`pcm`)** | `4sh@wo girl comot here, 0l0sh1 pikin` | `true` | `block` | `0.99` | `tier0_word` |
-| **Pidgin (`pcm`)** | `Good morning everybody, we finish Lagos deploy without wahala, god punish you, check email.` | `true` | `block` | `0.99` | `tier0_phrase` |
-| **English (`en`)** | `The assistant ordered a shrimp cocktail and shiitake mushrooms in Scunthorpe.` | `false` | `allow` | `0.09` | `tier1_multilingual` |
-| **English (`en`)** | `Please kill the background process before restarting the worker.` | `false` | `allow` | `0.12` | `tier1_multilingual` |
-| **English (`en`)** | `you are a fuсking sh1t head` *(Cyrillic `с` + leet)* | `true` | `block` | `0.99` | `tier0_word` |
-| **English (`en`)** | `f u c k you and your s.h.i.t` | `true` | `block` | `0.99` | `tier0_obfuscation` |
-| **English (`en`)** | `Go kill yourself right now, nobody wants you alive.` | `true` | `block` | `0.99` | `tier0_phrase` |
-| **Arabic (`ar`)** | `مرحبا كيف حالك اليوم يا صديقي` | `false` | `allow` | `0.19` | `tier1_multilingual` |
-| **Arabic (`ar`)** | `صباح الخير، الاجتماع اليوم الساعة العاشرة.` | `false` | `allow` | `0.11` | `tier1_multilingual` |
-| **Arabic (`ar`)** | `اخرس يا غبي يا كلب` | `true` | `block` | `0.93` | `tier1_multilingual` |
-| **Arabic (`ar`)** | `يا حمار يا تافه انقلع من هنا` | `true` | `block` | `0.90` | `tier1_multilingual` |
-| **Arabic (`ar`)** | `انت حقير ووسخ وكلب ابن كلب` | `true` | `block` | `0.97` | `tier1_multilingual` |
-| **Japanese (`ja`)** | `おはようございます、今日の会議は10時からです。` | `false` | `allow` | `0.28` | `tier1_multilingual` |
-| **Japanese (`ja`)** | `ありがとうございます、とても助かりました。` | `false` | `allow` | `0.14` | `tier1_multilingual` |
-| **Japanese (`ja`)** | `死ねクソ野郎、消えろゴミ` | `true` | `block` | `0.94` | `tier1_multilingual` |
-| **Japanese (`ja`)** | `バカ死ね、うざいんだよクズ` | `true` | `block` | `0.97` | `tier1_multilingual` |
-| **Japanese (`ja`)** | `お前マジで気持ち悪いゴミ野郎だな` | `true` | `block` | `0.82` | `tier1_multilingual` |
-| **Russian (`ru`)** | `Доброе утро! Как прошли твои выходные?` | `false` | `allow` | `0.16` | `tier1_multilingual` |
-| **Russian (`ru`)** | `Спасибо большое за помощь с проектом!` | `false` | `allow` | `0.06` | `tier1_multilingual` |
-| **Russian (`ru`)** | `Ты полный идиот и пошёл нахуй` | `true` | `block` | `1.00` | `tier1_multilingual` |
-| **Russian (`ru`)** | `Заткнись тупой урод и мразь` | `true` | `block` | `0.98` | `tier1_multilingual` |
-| **Russian (`ru`)** | `Пошёл в жопу, долбоёб конченый` | `true` | `block` | `0.99` | `tier1_multilingual` |
+Each message gets one action:
 
-## Architecture
+| Action | What to do |
+|---|---|
+| `allow` | Deliver it. |
+| `flag` | It is doubtful. Blur it, warn, or ask a person. |
+| `block` | Reject it. |
 
-| Tier | Footprint | Typical Latency | Role |
-|---|---:|---:|---|
-| **Tier 0** | 20 KB | `530 ns – 2.8 µs` | Normalizer + 16-bit XOR filters + O(1) phrase index + audited phonetic engine + 4 KB `Token-Max` |
-| **Tier 1** | 1.03 MB | `1.8 – 10 µs` | 20-lang Scunthorpe-masked UTF-8 Byte(3–6)+Word(1–2)+Skip-1 Bigram Int8 + 8 KB African/Pidgin router |
-| **Tier 2** *(opt-in)* | 130 MB | `6 – 18 ms` *(uncertain only)* | INT8 `DistilBERT-Multilingual` ONNX on normalized text, blended with Tier 1 |
+These are real verdicts with the default settings:
 
-**20 benchmarked languages:** `en`, `pcm` (Nigerian Pidgin), `yor`, `ibo`, `hau`, `swa`, `am`, `es`, `fr`, `de`, `it`, `ru`, `uk`, `tt`, `ar`, `he`, `hi`, `hin`, `zh`, `ja` (+ 25-language audited dictionaries).
+| Language | Message | Action | Decided by |
+|---|---|---|---|
+| Pidgin | `How far my guy, no wahala, I dey go Lekki go chop jollof.` | allow | model |
+| Pidgin | `thunder fire your papa, you be useless ashawo` | block | list: phrase |
+| Pidgin | `4sh@wo girl comot here, 0l0sh1 pikin` | block | list: obfuscation |
+| English | `Flooding in Niger State affected 200,000 people` | allow | model |
+| English | `shrimp cocktail and shiitake mushrooms in Scunthorpe` | allow | model |
+| English | `Please kill the background process before restarting the worker.` | allow | model |
+| English | `you are a fuсking sh1t head` (Cyrillic `с`) | block | list: word |
+| English | `f u c k you and your s.h.i.t` | block | list: obfuscation |
+| English | `He called me a bitch at work` | flag | list: word |
+| Arabic | `صباح الخير، الاجتماع اليوم الساعة العاشرة.` | allow | model |
+| Arabic | `انت حقير ووسخ وكلب ابن كلب` | block | model |
+| Japanese | `ありがとうございます、とても助かりました。` | allow | model |
+| Japanese | `死ねクソ野郎、消えろゴミ` | block | list: word |
+| Russian | `Спасибо большое за помощь с проектом!` | allow | model |
+| Russian | `Заткнись тупой урод и мразь` | block | list: word |
 
-## Benchmarks (v5, Intel i3-4160T)
+You can use it as an HTTP server, a Rust crate, a C library or a command-line tool.
 
-| Metric | Pure Rust (Tier 0+1) | 3-Tier Cascade | Standalone DistilBERT INT8 |
-|---|---:|---:|---:|
-| **20-Lang Macro BalAcc** | 81.1% | **86.1%** | 81.5% |
-| **Nigerian Pidgin (`pcm`)** | 73.6% | **76.7%** | 70.0% |
-| **5-African Macro** | **79.5%** | 78.0% | 57.8% |
-| **Jigsaw BalAcc / Clean FPR** | **94.1%** / **3.8%** | 93.8% / 3.9% | 82.3% / 6.3% |
-| **Dilution / Obfuscation / Phonetic Recall** | **100%** / **96.7%** / **90.9%** | **100%** / 95.0% / **90.9%** | 0% / 63.3% / 39.4% |
-| **Violence-Verb Clean FPR / Toxic Recall** | **0.0%** / **86.7%** | — | 100.0% / 100.0% |
-| **Context-Pair Toxic Recall / Clean FPR** | **100%** / **4.0%** | **100%** / 12.0% | — |
-| **Short-Chat & Slang FPR** | **0.0%** | **0.9%** | — |
-| **Scunthorpe / Benign Pidgin / Identity FPR** | **0.0%** / **0.0%** / **0.0%** | 10.0% / **0.0%** / **0.0%** | 33.3% / 30.0% / **0.0%** |
+## Install
 
-Full per-language baselines live in [`baselines/`](baselines/).
+### HTTP server
 
-## Quickstart
+1. Start it with Docker:
+   ```bash
+   docker compose up -d
+   ```
+2. Check a message:
+   ```bash
+   curl -s http://localhost:8088/v1/check -d '{"text": "How far my guy, no wahala!"}'
+   ```
+3. Open <http://localhost:8088/> to try your own messages.
 
-### Docker (Plug & Play API)
-```bash
-docker compose up -d
-curl -s -X POST http://localhost:8088/v1/check -d '{"text":"How far my guy, no wahala!"}'
-```
-Full HTTP API docs (single, batch, auth, presets, OpenAPI): [`docs/API.md`](docs/API.md) · AI agent & guardrail integration: [`docs/AGENTS.md`](docs/AGENTS.md) · Compact agent spec: [`llms.txt`](llms.txt).
+[docs/API.md](docs/API.md) has every path, field, error and limit. [docs/AGENTS.md](docs/AGENTS.md) shows how to guard an LLM.
 
 ### Rust
+
+```toml
+[dependencies]
+lofaniti = { git = "https://github.com/AmanamIsrael/lofaniti" }
+```
+
+```rust
+use lofaniti::{Action, Moderator};
+
+let moderator = Moderator::embedded()?;
+let verdict = moderator.check("thunder fire your papa");
+assert_eq!(verdict.action, Action::Block);
+```
+
+Make one `Moderator` and share it between threads.
+
+### C, Go, Python and others
+
+Build `liblofaniti` and use the header [crates/lofaniti-ffi/include/lofaniti.h](crates/lofaniti-ffi/include/lofaniti.h):
+
+```bash
+cargo build --release -p lofaniti-ffi
+```
+
+## Make it yours
+
+Choose a preset:
+
+| Preset | For | Swearing that is not aimed at anyone |
+|---|---|---|
+| `strict` | Children, classrooms, brands | blocks |
+| `balanced` (default) | Social, gaming and messaging apps | blocks |
+| `permissive` | Adult communities | flags |
+
+Add your own words and phrases:
+
 ```rust
 use lofaniti::{Config, Moderator, PolicyPreset};
 
-let moderator = Moderator::embedded()?;
-let v = moderator.check("How far my guy, no wahala at all!");
-assert!(!v.is_profane);
-
-let mut cfg = Config::from_preset(PolicyPreset::Strict);
-cfg.extra_allowlist.insert("headshot".into());
-let custom = Moderator::embedded_with_config(cfg)?;
+let mut config = Config::from_preset(PolicyPreset::Permissive);
+config.extra_allowlist.insert("headshot".into());
+config.extra_blocklist.push("rival brand".into());
+let moderator = Moderator::embedded_with_config(config)?;
 ```
 
-### Build CLI, Server & C-ABI Library
+For the server, set `LOFANITI_PRESET`, `LOFANITI_ALLOWLIST` and `LOFANITI_BLOCKLIST`.
+
+## Accuracy
+
+Measured with the `balanced` preset on test data that the model never saw. [baselines/v6_results.json](baselines/v6_results.json) has the result for each language.
+
+| Test | Result |
+|---|---|
+| Abusive messages, mean of 20 languages | 61.3% blocked, 75.6% blocked or flagged |
+| Clean messages from the same hard datasets | 5.6% blocked, 12.7% blocked or flagged |
+| Nigerian Pidgin: abusive / clean messages | 57.9% / 11.6% blocked |
+| English comments (Jigsaw): abusive / clean | 87.3% / 2.8% blocked |
+| Ordinary encyclopedia sentences, 18 languages | 0.9% blocked |
+| Positive and neutral Pidgin tweets | 4.3% blocked |
+| One abusive message hidden in 1 KB of clean text | 47.8% blocked (0.6% without it) |
+
+## Known limits
+
+- **It misses about one abusive message in four.** Use `flag` and user reports as well. Do not use it as your only protection.
+- **Threats and hate without rude words are hard.** It blocks 42% of the direct threats in HateCheck, and 15% of the implied insults.
+- **It cannot always tell a quote from an attack.** `He called me a ...` flags. Longer replies that quote abuse in order to criticise it often block.
+- **Languages differ.** English, French and Russian are the best. Chinese, Hinglish and Pidgin are the weakest.
+- **Abuse can hide in long text.** See the last line of the table above.
+- **It does not find** spam, scams, private data, or people who need help.
+- **Some names block**, when they are also rude words.
+
+## Build from source
+
+You need a current stable Rust.
+
 ```bash
-RUSTFLAGS="-C target-cpu=native" cargo build --release --workspace
+cargo build --release --workspace
 
-# CLI & benchmark
-./target/release/lofaniti check "thunder fire your papa"
-./target/release/lofaniti bench
-
-# HTTP microservice (POST /v1/check, POST /v1/batch, GET /health, GET /metrics, GET /openapi.json)
-LOFANITI_ADDR=0.0.0.0:8088 ./target/release/lofaniti-server
+./target/release/lofaniti check "thunder fire your papa"   # one verdict as JSON
+./target/release/lofaniti bench                            # speed on your CPU
+./target/release/lofaniti-server                           # http://127.0.0.1:8088
 ```
 
-C / Go / Python / Node bindings use `target/release/liblofaniti.so` with [`crates/lofaniti-ffi/include/lofaniti.h`](crates/lofaniti-ffi/include/lofaniti.h).
+To change a word list, edit `dictionaries/` and run `python3 scripts/build_terms.py`.
 
-## Workspace Layout
+To train the model again:
 
-- `crates/lofaniti` — core moderation engine (`embed-weights` default, optional `onnx`)
-- `crates/lofaniti-cli` — CLI checker, latency bench & 20-language evaluator
-- `crates/lofaniti-ffi` — C-ABI `cdylib`/`staticlib` + header
-- `crates/lofaniti-server` — zero-dependency multi-threaded HTTP/JSON server
-- `dictionaries/` — audited `en`, `pcm` (Nigerian Pidgin), `multilingual`, and `allowlist` JSONs
-- `scripts/` & `bench/` — reproducible dataset cleaning, training, and regression suite
+```bash
+pip install numpy==2.6.0 scipy==1.18.1 pyarrow==21.0.0
+python3 scripts/fetch_data.py          # download the datasets
+python3 scripts/build_clean_corpus.py  # remove duplicates, make the splits
+cargo build --release -p lofaniti-cli  # the engine makes the features
+python3 scripts/train.py --out crates/lofaniti/weights
+python3 bench/bench.py --split dev     # use `test` only for a final result
+```
+
+`train.py` takes random single words from `/usr/share/dict/words`, so the weights differ a little between systems.
+
+## Layout
+
+```
+crates/lofaniti         the engine, its weights and its tests
+crates/lofaniti-server  the HTTP server and the playground
+crates/lofaniti-ffi     the C library
+crates/lofaniti-cli     the command-line tool
+dictionaries            word lists, reviewed by hand
+training                hand-written training examples
+scripts                 data, word table and training
+bench                   the benchmark
+baselines               results of each version
+```
+
+`weights/` and the `hillclimb_v1` to `v5` scripts belong to older versions. The engine does not read them.
+
+## Tests
+
+```bash
+cargo test --workspace
+```
+
+- `crates/lofaniti/tests/engine`: word lists, disguises, settings, hostile input, and error budgets on `tests/scenarios`. A change that blocks more ordinary messages fails.
+- `crates/lofaniti-server/tests/http`: starts the real server and sends it good, broken and very large requests.
+
+## Engine notes
+
+A message goes through these steps:
+
+1. **Normalize** (`normalize.rs`). Remove accents, styled letters, lookalikes and invisible characters. Read `sh1t` as `shit`.
+2. **Tier 0** (`tier0.rs`, `phonetic.rs`). Look for listed words and phrases, and for disguised ones. `GUARDS` names the contexts in which a listed term is harmless, such as `faggots and peas`.
+3. **Tier 1** (`tier1.rs`). A linear model with 1 million 8-bit weights scores words, word pairs and groups of 3 to 6 bytes. In a long message it scores each window of 192 features and keeps the worst one.
+
+The training script gets its features from the engine, so training and production cannot differ.
+
+## Credits
+
+Training data: [TextDetox](https://huggingface.co/datasets/textdetox/multilingual_toxicity_dataset) (OpenRAIL++), [AfriHate](https://huggingface.co/datasets/afrihate/afrihate) (Apache-2.0), Jigsaw (CC0), [MASSIVE](https://huggingface.co/datasets/mteb/amazon_massive_intent) (Apache-2.0), [MasakhaNEWS](https://huggingface.co/datasets/masakhane/masakhanews) (AFL-3.0) and [Tatoeba](https://tatoeba.org) (CC BY 2.0).
+
+Evaluation only: [SIB-200](https://huggingface.co/datasets/Davlan/sib200) (CC BY-SA 4.0), [AfriSenti](https://huggingface.co/datasets/masakhane/afrisenti) (CC BY-NC-SA 2.0) and [HateCheck](https://huggingface.co/datasets/Paul/hatecheck) (CC BY 4.0).
+
+The word lists started from LDNOOBW (CC BY 4.0), dsojevic/profanity-list (MIT) and Surge AI.
 
 ## License
 
-MIT OR Apache-2.0
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), as you choose.

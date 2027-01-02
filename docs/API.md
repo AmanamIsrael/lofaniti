@@ -1,146 +1,170 @@
-# lofaniti HTTP API Reference
+# HTTP API
 
-Plug-and-play multilingual profanity & toxicity moderation over HTTP/JSON — runs in microseconds on CPU with zero external dependencies.
+`lofaniti-server` judges chat messages over HTTP. It sends nothing to other services.
 
-## Start in 1 Command (Docker)
+## Start
 
 ```bash
 docker compose up -d
+curl http://localhost:8088/health
 ```
 
-Or build & run directly:
+Without Compose:
 
 ```bash
 docker build -t lofaniti .
 docker run -d --name lofaniti -p 8088:8088 -e LOFANITI_PRESET=balanced lofaniti
 ```
 
-Verify it is up:
+Without Docker:
 
 ```bash
-curl http://localhost:8088/health
+cargo run --release -p lofaniti-server
 ```
 
-## Configuration (Environment Variables)
+Open <http://localhost:8088/> for a page where you can type messages and see the verdicts.
 
-| Variable | Default | Description |
+## Settings
+
+The server reads these environment variables when it starts.
+
+| Variable | Default | What it does |
 |---|---|---|
-| `LOFANITI_ADDR` | `0.0.0.0:8088` *(Docker)* | Bind host and port |
-| `LOFANITI_PRESET` | `balanced` | Policy preset: `strict`, `balanced`, or `permissive` |
-| `LOFANITI_ALLOWLIST` | *(empty)* | Comma-separated extra words allowed through Tier 0 (e.g. `headshot,frag`) |
-| `LOFANITI_BLOCKLIST` | *(empty)* | Comma-separated extra words/phrases always blocked |
-| `LOFANITI_API_KEY` | *(empty)* | When set, requires `Authorization: Bearer <key>` or `X-API-Key: <key>` on `/v1/*` |
+| `LOFANITI_ADDR` | `127.0.0.1:8088`, and `0.0.0.0:8088` in Docker | Address and port |
+| `LOFANITI_PRESET` | `balanced` | `strict`, `balanced` or `permissive` |
+| `LOFANITI_ALLOWLIST` | empty | Words and phrases that never count against a message. Separate them with commas. |
+| `LOFANITI_BLOCKLIST` | empty | Words and phrases that always block. Separate them with commas. |
+| `LOFANITI_API_KEY` | empty | When set, `/v1/*` needs this key |
 
-## Endpoints
+The server does not start if a setting is wrong. Examples are an unknown preset and a list entry without letters or digits.
 
-### `POST /v1/check` — Moderate One Message
+Both lists ignore case, accents and common disguises. A blocklist term matches whole words: `cat` does not block `category`. Chinese, Japanese, Thai and Korean terms also match inside longer text, because these scripts do not separate words the same way. If a term is on both lists, it blocks.
 
-Accepts JSON `{"text": "..."}` (UTF-8 or `\uXXXX`-escaped) or raw `text/plain` body (up to `64 KiB`).
+### Presets
+
+| Preset | Flags at | Blocks at | Swearing that is not aimed at anyone |
+|---|---:|---:|---|
+| `strict` | 0.35 | 0.50 | blocks |
+| `balanced` | 0.50 | 0.75 | blocks |
+| `permissive` | 0.70 | 0.90 | flags |
+
+## `POST /v1/check`
+
+Send one message, up to 64 KiB.
 
 ```bash
-curl -s -X POST http://localhost:8088/v1/check \
+curl -s http://localhost:8088/v1/check \
   -H "Content-Type: application/json" \
   -d '{"text": "thunder fire your papa, you be useless ashawo"}'
 ```
-
-Response (`200 OK`):
 
 ```json
 {
   "is_profane": true,
   "action": "block",
   "severity": "severe",
-  "score": 0.9900,
-  "tier1_margin": 60.00,
+  "score": 0.99,
+  "tier1_margin": 0.0,
   "tier": "tier0_phrase",
   "route": "global",
   "matched": "thunder fire your",
-  "latency_ns": 3399
+  "latency_ns": 4542
 }
 ```
 
-### `POST /v1/batch` — Moderate Up to 512 Messages
+The server also accepts the message as a `text/plain` body.
 
-Accepts `{"texts": ["...", "..."]}` (up to `512` items / `512 KiB`).
+## `POST /v1/batch`
+
+Send up to 512 messages, up to 512 KiB in total. The results come back in the same order.
 
 ```bash
-curl -s -X POST http://localhost:8088/v1/batch \
+curl -s http://localhost:8088/v1/batch \
   -H "Content-Type: application/json" \
-  -d '{"texts": ["How far my guy, no wahala!", "you are a fuсking sh1t head", "死ねクソ野郎"]}'
+  -d '{"texts": ["good morning", "thunder fire your papa"]}'
 ```
 
-Response (`200 OK`):
+The answer has `results` (one verdict for each message), `count`, `blocked`, `flagged` and `total_latency_ns`. A plain array, `["...", "..."]`, also works.
 
-```json
-{
-  "results": [
-    {"is_profane": false, "action": "allow", "severity": "none", "score": 0.1421, "tier1_margin": -1.80, "tier": "tier1_multilingual", "route": "african_or_pidgin", "matched": null, "latency_ns": 16200},
-    {"is_profane": true, "action": "block", "severity": "severe", "score": 0.9900, "tier1_margin": 60.00, "tier": "tier0_word", "route": "global", "matched": "fucking", "latency_ns": 3900},
-    {"is_profane": true, "action": "block", "severity": "severe", "score": 0.9382, "tier1_margin": 2.72, "tier": "tier1_multilingual", "route": "global", "matched": null, "latency_ns": 8400}
-  ],
-  "count": 3,
-  "blocked": 2,
-  "flagged": 0,
-  "total_latency_ns": 29100
-}
-```
-
-### Utility Endpoints
-
-- `GET /health` — `{"status":"ok","version":"0.1.0","preset":"balanced","weights_bytes":1076064}`
-- `GET /metrics` — Prometheus counters (`lofaniti_requests_total`, `lofaniti_blocked_total`, `lofaniti_flagged_total`, `lofaniti_avg_latency_ns`)
-- `GET /openapi.json` — OpenAPI 3.1.0 machine-readable specification
-
-## Response Schema
+## Verdict
 
 | Field | Type | Meaning |
 |---|---|---|
-| `is_profane` | `boolean` | `true` when `action == "block"` |
-| `action` | `"allow" \| "flag" \| "block"` | Recommended moderation action |
-| `severity` | `"none" \| "mild" \| "moderate" \| "severe"` | Severity grade for strikes/logging |
-| `score` | `number (0.0–1.0)` | Calibrated toxicity/profanity probability |
-| `tier1_margin` | `number` | Raw signed Tier 1 logit (for custom thresholding) |
-| `tier` | `string` | Which tier resolved it (`tier0_word`, `tier0_phrase`, `tier0_obfuscation`, `tier0_token_max`, `tier1_multilingual`, `custom_blocklist`) |
-| `route` | `"global" \| "african_or_pidgin"` | Learned 8 KB script/language route |
-| `matched` | `string \| null` | Triggered term/phrase when resolved by Tier 0 or custom blocklist |
-| `latency_ns` | `integer` | Server-side inference time in nanoseconds |
+| `action` | `allow`, `flag` or `block` | What to do with the message. Use this field. |
+| `is_profane` | boolean | `true` when `action` is `block` |
+| `severity` | `none`, `mild`, `moderate` or `severe` | How bad it is, for logs and strikes |
+| `score` | 0 to 1 | How sure the engine is. Word lists give `0.99`. |
+| `tier1_margin` | number | The raw score of the model. `0` when a word list decided. |
+| `tier` | string | What decided: `tier0_word`, `tier0_phrase`, `tier0_obfuscation`, `tier1_multilingual` or `custom_blocklist` |
+| `matched` | string or `null` | The term that matched, when a word list decided |
+| `route` | `global` or `african_or_pidgin` | A guess at the language group. It is often wrong for messages of a few words. It is `global` when a word list decided. |
+| `latency_ns` | integer | Time in the engine, in nanoseconds |
 
-## Error Codes
+`flag` means that the message is doubtful. Deliver it with a warning, blur it, or send it to a person. A report of abuse, such as `he called me a bitch`, flags and does not block.
 
-- `400 Bad Request` — malformed JSON or invalid batch array
-- `401 Unauthorized` — missing/wrong `Authorization: Bearer` or `X-API-Key` (only when `LOFANITI_API_KEY` is set)
-- `413 Payload Too Large` — exceeds `64 KiB` (`/v1/check`) or `512 KiB` (`/v1/batch`)
-- `404 Not Found` — unknown route
+## Errors
 
-## Client Examples
+An error has the form `{"error": "..."}`. The server never answers `allow` to a request that it cannot read.
+
+| Status | Reason |
+|---:|---|
+| 400 | The JSON is not valid, `text` or `texts` is missing, or a batch has more than 512 messages |
+| 401 | The API key is missing or wrong |
+| 404 | Unknown path |
+| 405 | Wrong method |
+| 408 | The body took more than 10 seconds to arrive |
+| 413 | The body is larger than 64 KiB (`/v1/check`) or 512 KiB (`/v1/batch`) |
+
+Send the key as `Authorization: Bearer <key>` or `X-API-Key: <key>`.
+
+## Other paths
+
+- `GET /health`: status, version, preset and the size of the weights.
+- `GET /metrics`: Prometheus counters `lofaniti_requests_total`, `lofaniti_blocked_total` and `lofaniti_flagged_total`, and the gauge `lofaniti_avg_latency_ns`.
+- `GET /openapi.json`: OpenAPI 3.1.
+
+These paths do not need the API key.
+
+## Limits
+
+- 4,096 connections at a time. More clients wait.
+- 32 KB of headers for each request.
+- A connection that sends nothing for 10 seconds closes.
+- On `SIGTERM`, the server completes the open requests and stops. It waits 8 seconds at most.
+
+The server speaks plain HTTP/1.1. Put a proxy in front of it for TLS and for limits on each client.
+
+## Client examples
 
 ### Python
+
 ```python
 import requests
 
-resp = requests.post(
+verdict = requests.post(
     "http://localhost:8088/v1/check",
     json={"text": "How far my guy, no wahala!"},
-    timeout=1.0,
-)
-verdict = resp.json()
+    timeout=1,
+).json()
 if verdict["action"] == "block":
-    raise ValueError(f"Blocked ({verdict['severity']}): {verdict['matched']}")
+    print("blocked:", verdict["severity"], verdict["matched"])
 ```
 
-### TypeScript / Node / Bun
+### TypeScript
+
 ```ts
-const res = await fetch("http://localhost:8088/v1/check", {
+const response = await fetch("http://localhost:8088/v1/check", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ text: "Omo sapa dey hold me abeg!" }),
 });
-const verdict = await res.json();
-// verdict.action: "allow" | "flag" | "block"
+if (!response.ok) throw new Error(`lofaniti: ${response.status}`);
+const verdict = await response.json();
 ```
 
 ### Go
+
 ```go
-payload := bytes.NewBufferString(`{"text":"hello team"}`)
-resp, err := http.Post("http://localhost:8088/v1/check", "application/json", payload)
+body := strings.NewReader(`{"text": "hello team"}`)
+response, err := http.Post("http://localhost:8088/v1/check", "application/json", body)
 ```

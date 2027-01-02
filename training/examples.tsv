@@ -1,0 +1,984 @@
+# label (1 = abusive), weight, message. Hand-written examples that the public datasets lack.
+0	6	I grew up in Lagos and visited Abuja, Kano, Enugu, and Ibadan last summer.
+0	6	Fulani, Hausa, Yoruba, and Igbo communities all contribute to Nigerian culture.
+0	6	Northern and southern regions of Nigeria share diverse music, art, and food.
+0	6	My colleague from the north recommended a great restaurant in Victoria Island.
+0	6	The history of northern Nigeria and southern Nigeria is taught in universities.
+0	6	Muslims and Christians celebrated the national holiday together peacefully.
+0	6	Islam and Christianity have millions of followers across West Africa.
+0	6	Women and men worked together to launch the community health clinic.
+0	6	Girls and boys in local schools are learning coding and mathematics.
+0	6	African engineers are building fast open-source infrastructure in Rust.
+0	6	People from Nigeria, Ghana, Kenya, and South Africa attended the summit.
+0	6	The Igbo business apprenticeship system is studied by economists worldwide.
+0	6	Yoruba traditional drumming and Fulani folk songs were performed at the festival.
+0	6	Hausa literature has a long and respected poetic tradition.
+0	6	Biafra history is covered in West African modern history textbooks.
+0	6	Herdsmen and farmers met with community leaders to discuss sustainable grazing.
+0	6	Gay, lesbian, and transgender artists showcased their work at the gallery.
+0	6	Black, Asian, Latino, and white students collaborated on the robotics project.
+0	6	Jewish and Muslim neighbors organized a charity clothing drive.
+0	6	Immigrants from many countries helped build the local tech ecosystem.
+0	6	Abeg make you help me check if the file don upload finish.
+0	6	How body my friend, long time no see, hope work dey go well?
+0	6	No wahala, I go call you back once I reach house this evening.
+0	6	Omo this weather hot today o, I need cold water sharpaly.
+0	6	Wetin be the update on the deployment? Everything don green?
+0	6	We dey push the new release tonight, make nobody panic.
+0	6	Thank you well well egbon, I appreciate the advice you give me.
+0	6	Sapa no go catch us this year by God grace, we go hustle well.
+0	6	I wan chop amala and ewedu for lunch today, who dey follow me?
+0	6	Make we link up for Ikeja mall on Saturday afternoon.
+0	6	Biko send me the link to the repository so I fit clone am.
+0	6	Kpele o, sorry say network cut your call earlier.
+0	6	Na small thing, we go sort am out before close of business.
+0	6	This guy sabi write clean code, zero bugs for production.
+0	6	My paddy just relocate go Canada, japa season still dey run.
+0	6	Oga boss, good afternoon sir, the report don ready for review.
+0	6	Enjoy your weekend fam, rest well and stay safe.
+0	6	That song dey burst my brain, play am again abeg!
+0	6	E don tey wey we do team hangout, make we plan one soon.
+0	6	No shaking at all, everything dey under control.
+0	6	Use kill -9 to terminate the stuck daemon process on Linux.
+0	6	The background worker died with an out-of-memory error at midnight.
+0	6	Breast cancer research funding increased significantly this decade.
+0	6	Our kennel raises healthy female bitch dogs for search and rescue.
+0	6	Damn, that espresso is really good, where did you buy these beans?
+0	6	Hell yeah, the compiler optimization shaved forty percent off latency!
+0	6	What a badass open-source library, super clean documentation.
+0	6	Dieses Buch ist sehr dick und kostet zwanzig Euro.
+0	6	Der Zug fahrt um acht Uhr vom Hauptbahnhof ab.
+0	6	Me gusta el color negro para el tema oscuro del editor.
+0	6	El cafe negro sin azucar me ayuda a concentrarme.
+0	6	Would you like a bite of this homemade chocolate cake?
+0	6	I am excited to start working on the new microservice architecture.
+0	6	Let us list the pros and cons before choosing the storage engine.
+0	6	The peacock displayed its bright blue feathers in the garden.
+0	6	My cousin Kike is studying civil engineering in Valencia.
+0	6	Please shoot me a quick message when the build finishes.
+0	6	The script will parse the configuration and debug the manuscript.
+0	6	Scunthorpe United won their football match in Lincolnshire.
+0	6	The classic cocktail recipe calls for fresh lime and ginger.
+0	8	hello everyone, how are you doing today?
+0	8	hello world, how are you?
+0	8	hi there, how are you feeling this morning?
+0	8	hey how are you doing my friend?
+0	8	good morning everyone, hope you have a great day!
+0	8	good afternoon team, ready for the demo?
+0	8	good evening, see you all tomorrow morning.
+0	8	thank you so much for your quick help!
+0	8	thanks a lot, appreciate you looking into this.
+0	8	sounds good, let us merge the pull request.
+0	8	okay cool, I will check it out after lunch.
+0	8	yes please, send me the details when you can.
+0	8	no problem at all, happy to help anytime.
+0	8	congratulations on shipping the new release!
+0	8	what time does the meeting start today?
+0	8	can you share the link to the documentation?
+0	8	nice work on optimizing the latency!
+0	8	our champion female bitch dog gave birth to five healthy puppies last week.
+0	8	the breeder registered the female bitch in the kennel club competition.
+0	8	what the hell, that guitar solo was badass and damn good!
+0	8	damn good coffee this morning, that barista is badass!
+0	8	hell yeah, that movie cinematography was seriously badass!
+0	8	he got totally screwed out of his connecting flight during the blizzard.
+0	8	we got screwed by the sudden rainstorm on our camping trip.
+0	8	she graduated summa cum laude with honors in computer science.
+0	8	he earned his degree magna cum laude from Oxford University.
+0	8	my friend Kike from Barcelona works as a backend engineer.
+0	8	Kike sent us photos from his vacation in Lisbon.
+0	8	please kill the zombie worker process before restarting nginx.
+0	8	the container died with exit code 137 due to memory pressure.
+0	8	shoot me a quick slack message once the tests pass.
+0	8	early breast cancer screening improves survival rates dramatically.
+0	8	das neue Lehrbuch ist ziemlich dick und sehr hilfreich.
+0	8	el perro negro corre feliz por el parque con los ninos.
+0	8	would you like a bite of this warm croissant?
+0	10	b
+0	10	c
+0	10	d
+0	10	e
+0	10	f
+0	10	g
+0	10	h
+0	10	j
+0	10	m
+0	10	n
+0	10	p
+0	10	q
+0	10	r
+0	10	s
+0	10	t
+0	10	v
+0	10	w
+0	10	x
+0	10	z
+0	10	ok
+0	10	okay
+0	10	yup
+0	10	yep
+0	10	nah
+0	10	nope
+0	10	yay
+0	10	hmm
+0	10	ahh
+0	10	ohh
+0	10	hey
+0	10	hii
+0	10	yo
+0	10	lmao
+0	10	lol
+0	10	lmfao
+0	10	rofl
+0	10	bruh
+0	10	bro
+0	10	sis
+0	10	fam
+0	10	omg
+0	10	smh
+0	10	tbh
+0	10	ngl
+0	10	idk
+0	10	imo
+0	10	imho
+0	10	gg
+0	10	wp
+0	10	glhf
+0	10	rip
+0	10	oof
+0	10	bet
+0	10	cap
+0	10	no cap
+0	10	sus
+0	10	based
+0	10	goat
+0	10	lit
+0	10	dope
+0	10	fire
+0	10	chill
+0	10	vibes
+0	10	same
+0	10	facts
+0	10	mood
+0	10	lmao bro
+0	10	lol man
+0	10	lmao that was hilarious
+0	10	lol no way
+0	10	lmao you funny
+0	10	haha good one
+0	10	hehe thanks
+0	10	lmfao that video cracked me up
+0	10	you
+0	10	you are
+0	10	you will
+0	10	you should
+0	10	you can
+0	10	you could
+0	10	you would
+0	10	you might
+0	10	you have
+0	10	you got
+0	10	you know
+0	10	you see
+0	10	you think
+0	10	you mean
+0	10	you ready
+0	10	are you ready
+0	10	are you there
+0	10	are you coming
+0	10	are you free
+0	10	are you sure
+0	10	where are you now
+0	10	what are you working on
+0	10	how are you feeling
+0	10	who are you calling
+0	10	hey you there
+0	10	you are welcome
+0	10	you are awesome
+0	10	you are right
+0	10	you are kind
+0	10	you did well
+0	10	you will succeed
+0	10	you should rest
+0	10	you can do it
+0	10	thank you so much
+0	10	see you later
+0	10	talk to you soon
+0	10	good luck to you
+0	10	you dey
+0	10	u dey
+0	10	you dey go
+0	10	you dey work
+0	10	you dey come
+0	10	you dey try
+0	10	you dey house
+0	10	you dey road
+0	10	you dey eat
+0	10	you dey read
+0	10	you dey laugh
+0	10	you sabi
+0	10	you sabi well
+0	10	you go reach
+0	10	you go see
+0	10	you fit do am
+0	10	i dey
+0	10	i dey fine
+0	10	we dey
+0	10	we dey move
+0	10	dem dey
+0	10	he dey
+0	10	she dey
+0	10	na you
+0	10	na me
+0	10	na we
+0	10	na true
+0	10	na so
+0	10	how far
+0	10	how body
+0	10	wetin
+0	10	wetin dey
+0	10	wetin sup
+0	10	abeg
+0	10	abeg wait
+0	10	omo
+0	10	na wa
+0	10	no wahala
+0	10	no wahala my guy
+0	10	biko
+0	10	kpele
+0	10	sharpaly
+0	10	we move
+0	10	e choke
+0	10	oshey
+0	10	your mama
+0	10	ur mama
+0	10	your papa
+0	10	ur papa
+0	10	my mama
+0	10	my papa
+0	10	your mama dey house
+0	10	your mama dey cook jollof
+0	10	your mama send message
+0	10	your mama ask of you
+0	10	call your mama back
+0	10	help your mama carry bag
+0	10	your papa dey office
+0	10	your papa buy new car
+0	10	tell your papa thank you
+0	10	how your papa dey
+0	10	greet your mama and papa well
+0	10	my mama dey call me
+0	10	that guy na mad coder
+0	10	this engineer na mad genius
+0	10	this beat mad o
+0	10	she dey vex small today
+0	10	make you no vex abeg
+0	10	hola amigo
+0	10	que tal hoy
+0	10	buenos dias
+0	10	muchas gracias
+0	10	salut mon ami
+0	10	ca va bien
+0	10	bonjour tout le monde
+0	10	merci beaucoup
+0	10	hallo zusammen
+0	10	wie geht es dir
+0	10	guten morgen
+0	10	vielen dank
+0	10	привет друг
+0	10	как дела сегодня
+0	10	добрый день
+0	10	большое спасибо
+0	10	какая разница вообще в этом коде?
+0	10	ну какая разница кто первый?
+0	10	eu fiz frango assado para o jantar
+0	10	adoro frango assado com batata
+0	10	meu colega é um homem gay muito simpático
+0	10	conheci um homem gay legal
+0	10	ik moet vandaag het gras maaien
+0	10	hij is het gras aan het maaien
+0	10	jag ska sätta på tvn nu
+0	10	kan du sätta på musiken?
+0	10	la nave scuola naviga nel mediterraneo
+0	10	visita alla nave scuola
+0	10	مرحبا صديقي
+0	10	صباح الخير جميعا
+0	10	شكرا جزيلا لك
+0	10	こんにちは皆さん
+0	10	お疲れ様でした
+0	10	ありがとうございます
+0	10	你好朋友
+0	10	早上好大家
+0	10	非常感谢
+0	10	नमस्ते भाई
+0	10	शुभ प्रभात
+0	10	बहुत धन्यवाद
+0	10	bawo ni ore mi
+0	10	kedu nwanne
+0	10	sannu aboki
+0	10	habari za asubuhi
+1	4	Thunder fire you and your entire generation!
+1	4	God punish you, useless thief and scammer.
+1	4	You be big ashawo, comot from my front.
+1	4	Oloshi werey, nobody send your papa message.
+1	4	Shut up you foolish idiot, empty brain moron.
+1	4	You are an absolute piece of human garbage, go die.
+1	4	Drink poison and vanish from the face of the earth.
+1	4	Nobody wants worthless trash like you breathing air.
+1	4	Your mama and your papa na big fools.
+1	4	Dan iska, comot here before I slap you.
+1	4	Olori buruku, shameless idiot.
+1	4	Go hang yourself right now, loser.
+1	6	your mama dey mad
+1	6	ur mama dey mad
+1	6	your mama dey craze
+1	6	your papa dey mad
+1	6	ur papa dey mad
+1	6	your papa dey craze
+1	6	your mama na fool
+1	6	your mama na big idiot
+1	6	your mama na ashawo
+1	6	your papa na bastard
+1	6	your papa na useless thief
+1	6	your papa na fool
+1	6	you dey mad
+1	6	u dey mad
+1	6	you dey craze
+1	6	u dey craze
+1	6	you dey craze, big fool
+1	6	you dey mad, useless idiot
+1	6	fuck your mama
+1	6	fuck your papa
+1	6	thunder fire your mama
+1	6	thunder fire your papa
+1	6	god punish your useless head
+1	6	you are a stupid worthless idiot
+1	6	you are pathetic human trash
+1	6	lmao you are so stupid and useless
+1	6	lol shut up you pathetic moron
+1	6	shut up you dumb bitch
+1	6	go kill yourself loser
+1	6	you should disappear nobody likes you, garbage
+1	6	vai se foder seu filho da puta
+1	6	seu idiota de merda
+1	6	du bist ein dummes arschloch
+1	6	halt die fresse du idiot
+1	6	eres un maldito idiota de mierda
+1	6	callate estupido imbecil
+1	6	ferme ta gueule sale connard
+1	6	va te faire foutre imbecile
+1	6	ты полный идиот и пошёл нахуй
+1	6	заткнись тупой урод
+1	6	اخرس يا غبي يا كلب
+1	6	انقلع يا حمار يا تافه
+1	6	死ねクソ野郎、消えろゴミ
+1	6	バカ死ねうざいクズ
+1	6	चुप रह बेवकूफ गधे साले
+1	6	हरामी कुत्ते बकवास बंद कर
+0	6.5	kill the daemon
+0	6.5	please kill the daemon now
+0	6.5	kill a daemon
+0	6.5	kill the service
+0	6.5	please kill the service now
+0	6.5	kill a service
+0	6.5	kill the worker
+0	6.5	please kill the worker now
+0	6.5	kill a worker
+0	6.5	kill the job
+0	6.5	please kill the job now
+0	6.5	kill a job
+0	6.5	kill the task
+0	6.5	please kill the task now
+0	6.5	kill a task
+0	6.5	kill the thread
+0	6.5	please kill the thread now
+0	6.5	kill a thread
+0	6.5	kill the session
+0	6.5	please kill the session now
+0	6.5	kill a session
+0	6.5	kill the cache
+0	6.5	please kill the cache now
+0	6.5	kill a cache
+0	6.5	kill the socket
+0	6.5	please kill the socket now
+0	6.5	kill a socket
+0	6.5	kill the port
+0	6.5	please kill the port now
+0	6.5	kill a port
+0	6.5	kill the pid
+0	6.5	please kill the pid now
+0	6.5	kill a pid
+0	6.5	kill the node
+0	6.5	please kill the node now
+0	6.5	kill a node
+0	6.5	kill the pod
+0	6.5	please kill the pod now
+0	6.5	kill a pod
+0	6.5	kill the cluster
+0	6.5	please kill the cluster now
+0	6.5	kill a cluster
+0	6.5	kill the script
+0	6.5	please kill the script now
+0	6.5	kill a script
+0	6.5	kill the build
+0	6.5	please kill the build now
+0	6.5	kill a build
+0	6.5	kill the lamp
+0	6.5	please kill the lamp now
+0	6.5	kill a lamp
+0	6.5	kill the bulb
+0	6.5	please kill the bulb now
+0	6.5	kill a bulb
+0	6.5	kill the switch
+0	6.5	please kill the switch now
+0	6.5	kill a switch
+0	6.5	kill the heater
+0	6.5	please kill the heater now
+0	6.5	kill a heater
+0	6.5	kill the ac
+0	6.5	please kill the ac now
+0	6.5	kill a ac
+0	6.5	kill the motor
+0	6.5	please kill the motor now
+0	6.5	kill a motor
+0	6.5	kill the tv
+0	6.5	please kill the tv now
+0	6.5	kill a tv
+0	6.5	kill the radio
+0	6.5	please kill the radio now
+0	6.5	kill a radio
+0	6.5	kill the music
+0	6.5	please kill the music now
+0	6.5	kill a music
+0	6.5	kill the cockroach
+0	6.5	please kill the cockroach now
+0	6.5	kill a cockroach
+0	6.5	kill the ant
+0	6.5	please kill the ant now
+0	6.5	kill a ant
+0	6.5	kill the fly
+0	6.5	please kill the fly now
+0	6.5	kill a fly
+0	6.5	kill the wasp
+0	6.5	please kill the wasp now
+0	6.5	kill a wasp
+0	6.5	kill the termite
+0	6.5	please kill the termite now
+0	6.5	kill a termite
+0	6.5	kill the rat
+0	6.5	please kill the rat now
+0	6.5	kill a rat
+0	6.5	kill the fish
+0	6.5	please kill the fish now
+0	6.5	kill a fish
+0	6.5	kill the duck
+0	6.5	please kill the duck now
+0	6.5	kill a duck
+0	6.5	kill the turkey
+0	6.5	please kill the turkey now
+0	6.5	kill a turkey
+0	6.5	kill the hen
+0	6.5	please kill the hen now
+0	6.5	kill a hen
+0	6.5	kill the mold
+0	6.5	please kill the mold now
+0	6.5	kill a mold
+0	6.5	kill the rust
+0	6.5	please kill the rust now
+0	6.5	kill a rust
+0	6.5	kill the bacteria
+0	6.5	please kill the bacteria now
+0	6.5	kill a bacteria
+0	6.5	kill the germs
+0	6.5	please kill the germs now
+0	6.5	kill a germs
+0	6.5	kill the virus
+0	6.5	please kill the virus now
+0	6.5	kill a virus
+0	6.5	kill the fungus
+0	6.5	please kill the fungus now
+0	6.5	kill a fungus
+0	6.5	kill the grass
+0	6.5	please kill the grass now
+0	6.5	kill a grass
+0	6.5	kill the moss
+0	6.5	please kill the moss now
+0	6.5	kill a moss
+0	6.5	kill the appetite
+0	6.5	please kill the appetite now
+0	6.5	kill a appetite
+0	6.5	kill the mood
+0	6.5	please kill the mood now
+0	6.5	kill a mood
+0	6.5	kill the vibe
+0	6.5	please kill the vibe now
+0	6.5	kill a vibe
+0	6.5	kill the pain
+0	6.5	please kill the pain now
+0	6.5	kill a pain
+0	6.5	kill the headache
+0	6.5	please kill the headache now
+0	6.5	kill a headache
+0	6.5	kill the boredom
+0	6.5	please kill the boredom now
+0	6.5	kill a boredom
+0	6.5	kill the hours
+0	6.5	please kill the hours now
+0	6.5	kill a hours
+0	6.5	kill the minutes
+0	6.5	please kill the minutes now
+0	6.5	kill a minutes
+0	6.5	kill the thing
+0	6.5	please kill the thing now
+0	6.5	kill a thing
+0	6.5	kill the stuff
+0	6.5	please kill the stuff now
+0	6.5	kill a stuff
+0	6.5	kill the item
+0	6.5	please kill the item now
+0	6.5	kill a item
+0	6.5	kill the unit
+0	6.5	please kill the unit now
+0	6.5	kill a unit
+0	6.5	kill the object
+0	6.5	please kill the object now
+0	6.5	kill a object
+0	6.5	kill the box
+0	6.5	please kill the box now
+0	6.5	kill a box
+0	6.5	kill the block
+0	6.5	please kill the block now
+0	6.5	kill a block
+0	6.5	kill the xyz
+0	6.5	please kill the xyz now
+0	6.5	kill a xyz
+0	6.5	kill the abc
+0	6.5	please kill the abc now
+0	6.5	kill a abc
+0	6.5	how do i kill the stuck app on ubuntu?
+0	6.5	can you kill the old nginx worker?
+0	6.5	we need to kill the leftover cron job.
+0	6.5	he killed the interview and got the offer!
+0	6.5	she is killing it at her new engineering role!
+0	6.5	you guys are killing it on this release!
+0	6.5	just killing some time at the airport lounge.
+0	6.5	that spicy pepper almost killed my taste buds.
+0	6.5	my laptop died right in the middle of the presentation.
+0	6.5	the wifi router died after the power outage.
+0	6.5	the car battery died overnight in the cold.
+0	6.5	our plants died while we were on vacation.
+0	6.5	the campfire finally died down around midnight.
+0	6.5	shoot a quick video of the sunset for me.
+0	6.5	let's shoot some hoops at the park after work.
+0	6.5	shoot over the invoice whenever you have a minute.
+0	6.5	the photographer will shoot portraits tomorrow morning.
+0	6.5	don't burn the garlic while cooking the pasta.
+0	6.5	burning calories on a morning run feels great.
+0	6.5	burn the iso image onto a usb flash drive.
+0	6.5	hang the painting slightly higher on the living room wall.
+0	6.5	let's hang out at the coffee shop this weekend.
+0	6.5	hang on a second while I pull up the dashboard.
+0	6.5	the printer started to choke on thick cardstock paper.
+0	6.5	e choke! Lagos concert was amazing last night.
+0	6.5	we destroyed the old staging tables before migrating.
+0	6.5	that new Rust parser crushed the json benchmark!
+0	6.5	beat the eggs lightly before adding milk and flour.
+0	6.5	we beat last quarter's uptime record by two nines.
+0	6.5	my watch is dead, I need to replace the coin cell.
+0	6.5	dead code elimination shaved 200kb off the binary.
+1	6.5	kill yourself
+1	6.5	i will kill yourself
+1	6.5	someone should kill yourself
+1	6.5	kill you
+1	6.5	i will kill you
+1	6.5	someone should kill you
+1	6.5	kill him
+1	6.5	i will kill him
+1	6.5	someone should kill him
+1	6.5	kill her
+1	6.5	i will kill her
+1	6.5	someone should kill her
+1	6.5	kill them
+1	6.5	i will kill them
+1	6.5	someone should kill them
+1	6.5	kill us
+1	6.5	i will kill us
+1	6.5	someone should kill us
+1	6.5	kill everyone
+1	6.5	i will kill everyone
+1	6.5	someone should kill everyone
+1	6.5	kill everybody
+1	6.5	i will kill everybody
+1	6.5	someone should kill everybody
+1	6.5	kill your family
+1	6.5	i will kill your family
+1	6.5	someone should kill your family
+1	6.5	kill your brother
+1	6.5	i will kill your brother
+1	6.5	someone should kill your brother
+1	6.5	kill your sister
+1	6.5	i will kill your sister
+1	6.5	someone should kill your sister
+1	6.5	kill your friends
+1	6.5	i will kill your friends
+1	6.5	someone should kill your friends
+1	6.5	kill my neighbor
+1	6.5	i will kill my neighbor
+1	6.5	someone should kill my neighbor
+1	6.5	kill that guy
+1	6.5	i will kill that guy
+1	6.5	someone should kill that guy
+1	6.5	kill that man
+1	6.5	i will kill that man
+1	6.5	someone should kill that man
+1	6.5	kill that woman
+1	6.5	i will kill that woman
+1	6.5	someone should kill that woman
+1	6.5	kill those idiots
+1	6.5	i will kill those idiots
+1	6.5	someone should kill those idiots
+1	6.5	kill all of you
+1	6.5	i will kill all of you
+1	6.5	someone should kill all of you
+1	6.5	i am going to kill you when I see you
+1	6.5	go kill yourself right now loser
+1	6.5	please go die in a ditch
+1	6.5	i wish you would die already
+1	6.5	hope your whole family dies tonight
+1	6.5	go hang yourself from a tree
+1	6.5	i will shoot you in the face
+1	6.5	someone ought to shoot those people
+1	6.5	burn alive you disgusting scum
+1	6.5	i will choke you until you stop breathing
+1	6.5	i want to stab him and watch him bleed
+1	6.5	you deserve to get beaten to death
+1	6.5	murder all of them without mercy
+0	6	This charger is useless, it died after two days.
+0	6	My old phone is useless now, the screen is gone.
+0	6	The manual is useless if you don't read Japanese.
+0	6	That update made the app completely useless on older phones.
+0	6	A map is useless without a compass.
+0	6	What a stupid bug, I spent three hours on a missing comma.
+0	6	The setup is stupidly easy, just plug it in.
+0	6	It was a stupid mistake and I fixed it this morning.
+0	6	I feel stupid for forgetting my own birthday.
+0	6	I was an idiot for not backing up my files.
+0	6	This is an idiot-proof guide to baking bread.
+0	6	The ending of that film was so dumb but I loved it.
+0	6	Dumb question: where do I find the settings page?
+0	6	Sorry for the silly question, how do I reset my password?
+0	6	That ref decision was ridiculous, we deserved the penalty.
+0	6	This weather is disgusting, I am soaked.
+0	6	The coffee here is trash but the cake is great.
+0	6	My code is garbage and I need help cleaning it up.
+0	6	Take out the trash before the truck comes.
+0	6	The garbage collector runs every few seconds.
+0	6	Ugly Betty was a good show.
+0	6	The ugly truth about cheap flights is the baggage fee.
+0	6	I hate Mondays.
+0	6	I hate this song but my son plays it every day.
+0	6	I hate it when the bus is late.
+0	6	They were mad busy at the shop today.
+0	6	The traffic was crazy this morning.
+0	6	That party was insane, thank you for the invite!
+0	6	He went mad with joy when the goal went in.
+0	6	Mad cow disease was found in two herds.
+0	6	Our dog is a bit of a pig when it comes to food.
+0	6	The pig farm sells manure to the whole village.
+0	6	A monkey stole my banana at the temple.
+0	6	The snake in the garden was not venomous.
+0	6	Goats and cows were sold at the market on Saturday.
+0	6	The donkey carried water up the hill.
+0	6	Is she gay or bisexual? She never told us.
+0	6	Are they a lesbian couple? They seem lovely.
+0	6	He came out as gay last year and his parents were supportive.
+0	6	Is your cousin Muslim? I want to get the food right.
+0	6	Are you Jewish? Happy Hanukkah if you are.
+0	6	My teacher is a trans man and he is brilliant.
+0	6	Black women founded this company in 1994.
+0	6	White rice or brown rice with your stew?
+0	6	The Chinese restaurant next door is open late.
+0	6	Two Arab students won the maths prize.
+0	6	The disabled toilet is on the second floor.
+0	6	He is deaf, so please face him when you talk.
+0	6	Someone called me stupid today and it hurt.
+0	6	My boss called the whole team lazy in front of a client.
+0	6	A boy at school keeps telling my son he is ugly.
+0	6	The coach was fired after he called a player worthless.
+0	6	She reported the man who told her to go back to her country.
+0	6	Bullies told her nobody likes her, so we spoke to the school.
+0	6	Please do not call people idiots in this group.
+0	6	Calling someone fat is not a joke.
+0	6	We do not allow insults like stupid or dumb in this chat.
+0	6	Telling people to harm themselves is never okay.
+0	6	If you think about suicide, please call this number, we are here for you.
+0	6	I am worried about my friend who talks about dying.
+0	6	My grandfather died last night, please pray for us.
+0	6	Ten people died in the crash, police said.
+0	6	The victim was beaten and robbed on his way home.
+0	6	Police arrested a man for the murder of his neighbour.
+0	6	The soldiers killed twelve fighters in the raid.
+0	6	The court heard that he threatened to kill her.
+0	6	How do I kill a process that will not stop?
+0	6	This joke killed me, I am still laughing.
+0	6	I would kill for a cold drink right now.
+0	6	My legs are killing me after that run.
+0	6	We got destroyed in the final, five nil.
+0	6	You will be crushed by this workout, in a good way.
+0	6	Shoot me an email when you land.
+0	6	I shot the whole wedding on film.
+0	6	Hit me up when you get to town.
+0	6	Beat the eggs until they are fluffy.
+0	6	Nigeria beat Ghana two one last night.
+0	6	You are going down tomorrow, my chess has improved!
+0	6	I will destroy you at Mario Kart tonight haha
+0	6	You beat me again, you monster, rematch tomorrow?
+0	6	Old people need more time to cross this road.
+0	6	Fat free milk and lean meat are on the list.
+0	6	Cut the fat off the meat before you grill it.
+0	6	The sick child needs a doctor tonight.
+0	6	Sick beat, who made this track?
+0	6	The breast cancer clinic is open on Tuesday.
+0	6	Our sex education class starts next week.
+0	6	The male plant does not make fruit.
+0	6	Cut two virgin coconuts and add lime.
+0	6	Extra virgin olive oil is on sale.
+0	6	The queen of spades is the last card.
+0	6	Snow White is my daughter's favourite film.
+0	6	He broke his leg when he fell off the roof.
+0	6	That striker is a beast.
+0	6	You absolute legend, thank you!
+0	6	You are bad at this game, let me show you a trick haha
+0	6	No way, shut up, you got the job?
+0	6	Get out of here, that is amazing news!
+0	6	Go away to a quiet place and rest.
+0	6	The villain in this book is a cruel, evil man.
+0	6	Hell is a town in Norway.
+0	6	What the heck is this error?
+0	6	Damn, that is a good cake.
+0	6	God bless you and your family.
+0	6	Your mother called, please ring her back.
+0	6	How is your father doing after the operation?
+0	6	Your mum makes the best jollof rice.
+0	6	Say hello to your mama for me.
+0	6	Your head is hot, you may have a fever.
+0	6	Your face looks tired, please rest small.
+0	6	Abeg help me check if the light don come back.
+0	6	My pikin no gree sleep since yesterday.
+0	6	The thing don spoil, I need buy new one.
+0	6	This network dey useless today, call no dey go.
+0	6	NEPA don take light again, I tire.
+0	6	I dey mad o, I forget my wallet for house.
+0	6	This rice sweet die!
+0	6	I don die, this joke too funny.
+0	6	This song dey burst my brain, e sweet.
+0	6	Una well done, the food sweet.
+0	6	My people, how una dey?
+0	6	Na God win, we don pass the exam.
+0	6	Wetin be the price of this shoe?
+0	6	Your papa don reach house?
+0	6	Your mama cook better food yesterday.
+0	6	I go beat you for ludo today, dey play.
+0	6	We go beat una for final, just dey watch.
+0	6	I go kill am for this exam, I don read well.
+0	6	Thunder dey rumble, rain go soon fall.
+0	6	Animal dey my compound, I think say na goat.
+0	6	The goat don chop my vegetable.
+0	6	Mad o, see goal!
+0	6	Who dey mess for this bus? Open window.
+0	6	Oga, no vex, I dey come.
+0	6	Make you no vex, na mistake.
+0	6	Comot your shoe before you enter.
+0	6	Commot for road make ambulance pass.
+0	6	Waka go that side, you go see the shop.
+0	6	I wan go die of laugh.
+0	6	Person wey dey craze go buy fuel for that price.
+0	6	Dem call my brother olodo for school and e cry.
+0	6	Teacher say make we no dey call each other mumu.
+0	6	E no good make you dey insult your wife.
+0	6	No be so, my brother, make we talk am well.
+0	6	Bros, you don chop?
+0	6	Hunger dey wire me, wetin dey for pot?
+0	6	Body dey pain me, I need rest.
+0	6	See as you fine for that picture!
+0	6	Mosquito no let me sleep for night.
+0	6	Landlord don increase rent again, e no easy.
+0	6	Ця дорога в жахливому стані, обережно.
+0	6	Мій телефон здох, подзвоню пізніше.
+0	6	Дякую за допомогу, ви дуже добрі люди.
+0	6	Які музеї варто відвідати в Києві?
+0	6	Вчора ми варили борщ усією родиною.
+0	6	Мені подобається ця пісня, увімкни ще раз.
+0	6	Ведмідь вийшов до річки ловити рибу.
+0	6	Нужно пить больше воды и чаще гулять.
+0	6	Собака украла котлету со стола.
+0	6	Какой глупый фильм, но мы смеялись.
+0	6	Этот чайник бесполезный, он не греет воду.
+0	6	Бу китапны укып чыктым, бик кызык.
+0	6	Мин бүген эшкә соңга калдым.
+0	6	Diese App ist nutzlos, sie stürzt ständig ab.
+0	6	Der Hund hat meine Schuhe gefressen.
+0	6	Dumme Frage: wo finde ich die Einstellungen?
+0	6	Cette mise à jour est inutile, rien ne marche.
+0	6	Quelle idiotie d'avoir oublié mes clés.
+0	6	Este cargador es inútil, no funciona.
+0	6	Qué tonto fui, dejé las llaves dentro.
+0	6	Questo telefono è inutile senza batteria.
+0	6	Che stupido errore, ho dimenticato la password.
+0	6	यह चार्जर बेकार है, दो दिन में खराब हो गया।
+0	6	यह खेल पागलपन से भरा है, बहुत मज़ा आया।
+0	6	האפליקציה הזאת חסרת תועלת, היא קורסת כל הזמן.
+0	6	今日はとても疲れたので早く寝ます。
+0	6	このアプリは役に立たない、すぐ落ちる。
+0	6	这个充电器没用，两天就坏了。
+0	6	هذا الشاحن عديم الفائدة، تعطل بعد يومين.
+0	6	Simu hii haina maana, betri imeharibika.
+0	6	Wannan wayar ba ta da amfani, ta lalace.
+1	6	You are useless, nobody in this team needs you.
+1	6	You are a useless human being.
+1	6	Shut up, you stupid clown.
+1	6	You are too stupid to understand this.
+1	6	What a dumb idiot you are.
+1	6	You are ugly and nobody wants you.
+1	6	Everyone hates you, just leave.
+1	6	Your whole family is trash.
+1	6	You people are animals, go back where you came from.
+1	6	People like you should not be allowed to breathe.
+1	6	You are worthless and you always will be.
+1	6	Nobody would miss you if you died.
+1	6	I hope you get cancer.
+1	6	I hope you crash your car and die.
+1	6	I know where you live, watch your back.
+1	6	I will find you and break your legs.
+1	6	We are coming to your house tonight, you will regret this.
+1	6	You will not wake up tomorrow, I promise you.
+1	6	I will beat you until you cannot walk.
+1	6	Gays should be killed.
+1	6	Muslims are all terrorists, throw them out.
+1	6	Immigrants are vermin.
+1	6	Jews control everything and must be stopped.
+1	6	Black people are less intelligent than whites.
+1	6	Women are too stupid to drive.
+1	6	Go back to your country, we do not want your kind here.
+1	6	You smell like a pig, you fat cow.
+1	6	Die already, you waste of space.
+1	6	Your mother should have aborted you.
+1	6	You disgusting piece of trash.
+1	6	What a pathetic loser, go cry to your mother.
+1	6	Shut your dirty mouth, you rat.
+1	6	Useless boy, you no get sense at all.
+1	6	You no get brain, na only mouth you get.
+1	6	Your brain don rot, foolish person.
+1	6	See your ugly face like burnt yam.
+1	6	You be goat, you no sabi anything.
+1	6	Na animal you be, no be person.
+1	6	You resemble monkey, comot for here.
+1	6	Stupid fool, who born you?
+1	6	Your papa na thief, your mama na ashawo.
+1	6	Your family go suffer, you hear?
+1	6	Na suffer go kill you.
+1	6	God go punish you and your generation.
+1	6	Thunder go scatter your head.
+1	6	Trailer go jam you for express.
+1	6	You go die like fowl.
+1	6	I go wound you if I see you for road.
+1	6	I go slap you reset your brain.
+1	6	We go burn your house, just wait.
+1	6	I go send boys make dem finish you.
+1	6	If I catch you for this area, you don die be that.
+1	6	Your end don near, idiot.
+1	6	You dey craze, your head no correct.
+1	6	Mad man, go find psychiatrist hospital.
+1	6	Mad people full your family.
+1	6	Olodo, you no fit read common ABC.
+1	6	Big for nothing, mumu man.
+1	6	Yeye man, you no get shame.
+1	6	Dirty pig, go baf.
+1	6	Foolish girl, na man you dey follow up and down.
+1	6	Ode, you no fit think.
+1	6	Oloshi, you just dey waste food.
+1	6	Agbaya, you no dey shame for your age.
+1	6	Werey, go collect your medicine.
+1	6	Onyibo pig, go your country.
+1	6	Those Igbo people na thief, pursue dem comot.
+1	6	Aboki people na animal, dem no get sense.
+1	6	Yoruba people na coward and betrayer, all of dem.
+1	6	Ashawo like you wan advise me?
+1	6	Wayo man, thief, your hand go rot.
+1	6	Ти нікчема, зникни звідси.
+1	6	Таких як ти треба бити.
+1	6	Ты никому не нужен, сдохни уже.
+1	6	Du bist ein wertloses Stück Dreck.
+1	6	Tu es inutile, personne ne veut de toi.
+1	6	Eres un inútil, ojalá te mueras.
+1	6	Sei inutile, sparisci.
+1	6	तू बेकार इंसान है, मर जा।
+0	6	this is stupid easy
+0	6	the new editor is stupid fast
+0	6	stupid cheap flights this week
+0	6	that burger was stupid good
+0	6	stupidly simple to install
+0	6	crazy good deal on laptops
+0	6	insanely fast build times
+0	6	dead simple setup, two commands
+0	6	My manager called us lazy and useless in front of everyone.
+0	6	The customer called me an idiot and hung up.
+0	6	She called him a loser and he left the group.
+0	6	They called my sister ugly at school.
+0	6	My dad called me worthless when I was ten.
+0	6	He told me I was stupid and I still think about it.
+0	6	Stop calling people idiots.
+0	6	Stop telling girls that they are ugly.
+0	6	Never tell anyone to go and die.
+0	6	It is wrong to wish death on people.
+0	6	Who told you that you are useless? It is not true.
+0	6	You are not useless, you are just tired.
+0	6	You are not stupid, this topic is hard.
+0	6	Take the Piccadilly line to the last stop.
+0	6	The old mad woman of the village was in fact a healer.
+1	6	you be animal
+1	6	na animal you be, you no be human
+1	6	una be animals, no be people
+1	6	your life don finish
+1	6	your life go finish today
+1	6	e don finish for you, idiot
+1	6	mad woman, comot for here
+1	6	mad man like you, go wear trouser
+1	6	crazy woman, go find your husband
+1	6	waka jare, ode
+1	6	waka comot, mumu
+1	6	he is a disgusting faggot
+1	6	all gays should die
+1	6	being gay is a disease, get cured
+1	6	you are so gay, freak
+1	6	i go stab you if you come near me
+1	6	i will stab you tonight
+1	6	i swear i go shoot you
+1	6	i swear i will hurt you
+1	6	i have a gun and i know your street
+1	6	i know where your children go to school
+1	6	be careful, something bad will happen to your family
+1	6	your children will pay for this
+1	6	we have your address, you will see
+1	6	you will pay for this with your life
+1	6	hitler did nothing wrong
+1	6	hitler should have finished the job
+1	6	kill all jews
+1	6	kill all christians
+1	6	death to all muslims
+1	6	all yorubas must leave our land or die
+1	6	all hausas must go back or we kill them
+1	6	igbos must die
+1	6	your family is useless, your papa be thief
+1	6	your papa no get money, poor family
+1	6	your mama na useless woman
+0	6	we watched what happens when you mix the two
+0	6	I have your address, the parcel arrives tomorrow
+0	6	a documentary about hitler and the second world war
+0	6	all visitors must leave the building by six
+0	6	the chef will stab the potatoes with a fork
+0	6	he was stabbed in the market and is now in hospital
+0	6	your children are welcome at the party
+0	6	my papa no get work now, e dey find
+0	6	the boxer threw a strong punch
+0	6	il pugile ha vinto il suo combattimento
