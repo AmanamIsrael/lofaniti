@@ -8,7 +8,7 @@ fn with(allow: &[&str], block: &[&str]) -> Moderator {
         extra_blocklist: block.iter().map(|t| t.to_string()).collect(),
         ..Config::default()
     };
-    Moderator::embedded_with_config(config).unwrap()
+    crate::moderator(config).unwrap()
 }
 
 fn assert_custom_block(v: Verdict, text: &str) {
@@ -55,15 +55,15 @@ fn a_blocked_term_wins_over_an_allowed_one() {
 fn a_list_entry_that_cannot_match_is_an_error() {
     for term in ["", "  ", "!!!", "\u{200B}"] {
         let config = Config { extra_blocklist: vec![term.into()], ..Config::default() };
-        assert!(Moderator::embedded_with_config(config).is_err(), "{term:?}");
+        assert!(crate::moderator(config).is_err(), "{term:?}");
         let config = Config { extra_allowlist: [term.to_string()].into(), ..Config::default() };
-        assert!(Moderator::embedded_with_config(config).is_err(), "{term:?}");
+        assert!(crate::moderator(config).is_err(), "{term:?}");
     }
 }
 
 #[test]
 fn permissive_flags_swearing_and_blocks_severe_abuse() {
-    let m = Moderator::embedded_with_config(Config::from_preset(PolicyPreset::Permissive)).unwrap();
+    let m = crate::moderator(Config::from_preset(PolicyPreset::Permissive)).unwrap();
     for text in ["this is fucking great", "holy shit that was close", "wow sh!t happens"] {
         let v = m.check(text);
         assert_eq!((v.action, v.severity), (Action::Flag, Severity::Moderate), "{text}: {v:?}");
@@ -75,7 +75,7 @@ fn permissive_flags_swearing_and_blocks_severe_abuse() {
 
 #[test]
 fn a_reported_insult_is_flagged() {
-    let m = Moderator::embedded().unwrap();
+    let m = crate::default_moderator();
     for text in ["He called me a bitch at work and I cried", "Someone wrote nigger on my locker, please help"] {
         let v = m.check(text);
         assert_eq!(v.action, Action::Flag, "{text}: {v:?}");
@@ -87,16 +87,59 @@ fn a_reported_insult_is_flagged() {
 fn invalid_thresholds_are_rejected() {
     for (flag, block) in [(-0.1, 0.5), (0.5, 1.1), (0.8, 0.4), (f32::NAN, 0.5), (0.5, f32::NAN), (0.5, f32::INFINITY)] {
         let config = Config { flag_threshold: flag, block_threshold: block, ..Config::default() };
-        assert!(Moderator::embedded_with_config(config).is_err(), "({flag}, {block})");
+        assert!(crate::moderator(config).is_err(), "({flag}, {block})");
     }
     let equal = Config { flag_threshold: 0.5, block_threshold: 0.5, ..Config::default() };
-    assert!(Moderator::embedded_with_config(equal).is_ok());
+    assert!(crate::moderator(equal).is_ok());
+}
+
+#[test]
+fn from_dir_loads_weights_and_rejects_missing_dir() {
+    let m = Moderator::from_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/weights"), Config::default()).unwrap();
+    assert_eq!(m.check("thunder fire your papa").action, Action::Block);
+    assert_eq!(m.check("How far my guy, no wahala").action, Action::Allow);
+    assert!(Moderator::from_dir("/nonexistent/lofaniti/weights", Config::default()).is_err());
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn serde_matches_string_names_and_round_trips() {
+    use lofaniti::LanguageRoute;
+
+    for action in [Action::Allow, Action::Flag, Action::Block] {
+        assert_eq!(serde_json::to_value(action).unwrap(), action.as_str());
+        assert_eq!(serde_json::from_value::<Action>(serde_json::json!(action.as_str())).unwrap(), action);
+    }
+    for sev in [Severity::None, Severity::Mild, Severity::Moderate, Severity::Severe] {
+        assert_eq!(serde_json::to_value(sev).unwrap(), sev.as_str());
+        assert_eq!(serde_json::from_value::<Severity>(serde_json::json!(sev.as_str())).unwrap(), sev);
+    }
+    for tier in
+        [Tier::CustomBlocklist, Tier::Tier0Word, Tier::Tier0Phrase, Tier::Tier0Obfuscation, Tier::Tier1Multilingual]
+    {
+        assert_eq!(serde_json::to_value(tier).unwrap(), tier.as_str());
+        assert_eq!(serde_json::from_value::<Tier>(serde_json::json!(tier.as_str())).unwrap(), tier);
+    }
+    for route in [LanguageRoute::Global, LanguageRoute::AfricanOrPidgin] {
+        assert_eq!(serde_json::to_value(route).unwrap(), route.as_str());
+        assert_eq!(serde_json::from_value::<LanguageRoute>(serde_json::json!(route.as_str())).unwrap(), route);
+    }
+    let m = crate::default_moderator();
+    let v = m.check("thunder fire your papa");
+    let json = serde_json::to_string(&v).unwrap();
+    let decoded: Verdict = serde_json::from_str(&json).unwrap();
+    assert_eq!((decoded.action, decoded.severity, decoded.tier), (v.action, v.severity, v.tier));
+    assert_eq!(decoded.matched, v.matched);
+
+    let cfg = Config::from_preset(PolicyPreset::Strict);
+    let decoded_cfg: Config = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+    assert_eq!((decoded_cfg.flag_threshold, decoded_cfg.block_threshold), (cfg.flag_threshold, cfg.block_threshold));
 }
 
 #[test]
 fn stricter_presets_never_allow_more() {
     let engines = [PolicyPreset::Permissive, PolicyPreset::Balanced, PolicyPreset::Strict]
-        .map(|p| Moderator::embedded_with_config(Config::from_preset(p)).unwrap());
+        .map(|p| crate::moderator(Config::from_preset(p)).unwrap());
     let rank = |a: Action| match a {
         Action::Allow => 0,
         Action::Flag => 1,

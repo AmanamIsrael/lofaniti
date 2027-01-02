@@ -19,6 +19,14 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The scenario tests fail when more ordinary messages are blocked, or more abuse is missed.
       - run: cargo test --workspace --locked
+      - run: cargo test -p lofaniti --no-default-features --locked
+      - run: cargo test -p lofaniti --features serde --locked
+      - run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --locked
+      - name: C FFI header compiles, links, and passes smoke test
+        run: |
+          cargo build -p lofaniti-ffi --locked
+          cc -Wall -Wextra -Werror -pedantic -Icrates/lofaniti-ffi/include crates/lofaniti-ffi/tests/smoke.c target/debug/liblofaniti.a -lpthread -ldl -lm -o target/debug/ffi_smoke
+          ./target/debug/ffi_smoke
       - run: cargo package -p lofaniti --locked
 
   docker:

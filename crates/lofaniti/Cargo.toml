@@ -12,6 +12,11 @@ categories = ["text-processing"]
 [features]
 default = ["embed-weights"]
 embed-weights = []
+serde = ["dep:serde"]
 
 [dependencies]
+serde = { version = "1.0.230", features = ["derive"], optional = true }
 unicode-normalization = "0.1.26"
+
+[dev-dependencies]
+serde_json = "1.0.158"

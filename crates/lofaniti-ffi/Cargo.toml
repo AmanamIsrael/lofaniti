@@ -7,6 +7,7 @@ license.workspace = true
 [lib]
 name = "lofaniti"
 crate-type = ["cdylib", "staticlib"]
+doc = false
 
 [dependencies]
 lofaniti = { path = "../lofaniti" }

@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 /// What to do with the message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum Action {
     /// Deliver it.
     Allow,
@@ -25,6 +26,7 @@ impl Action {
 
 /// How bad the message is, for logs, warnings and strike systems.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum Severity {
     None = 0,
     Mild = 1,
@@ -47,6 +49,7 @@ impl Severity {
 
 /// Which part of the engine decided.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum Tier {
     CustomBlocklist,
     Tier0Word,
@@ -69,6 +72,7 @@ impl Tier {
 
 /// The language group that the 8 KB router recognised.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum LanguageRoute {
     Global,
     AfricanOrPidgin,
@@ -85,6 +89,7 @@ impl LanguageRoute {
 
 /// The result of `Moderator::check`.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Verdict {
     /// True when `action` is `Block`.
     pub is_profane: bool,
@@ -103,6 +108,7 @@ pub struct Verdict {
 
 /// Ready-made settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum PolicyPreset {
     /// Children, classrooms, brand-safe communities. Blocks more, and is wrong more often.
     Strict,
@@ -114,6 +120,7 @@ pub enum PolicyPreset {
 
 /// Settings for one `Moderator`.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Config {
     /// Score at which the model flags a message.
     pub flag_threshold: f32,

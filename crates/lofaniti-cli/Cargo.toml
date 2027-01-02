@@ -7,6 +7,7 @@ license.workspace = true
 [[bin]]
 name = "lofaniti"
 path = "src/main.rs"
+doc = false
 
 [dependencies]
 lofaniti = { path = "../lofaniti" }
