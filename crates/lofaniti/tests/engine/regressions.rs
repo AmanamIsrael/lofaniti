@@ -661,6 +661,39 @@ fn test_quoted_and_benign_misspellings() {
 }
 
 #[test]
+fn test_v8_opaque_ids_crosslang_collisions_and_evasions() {
+    let m = mod_default();
+    for good in [
+        "color: #b00b55; background: #facade;",
+        "https://youtu.be/fUcKx9aQ1Zs",
+        "invite link discord.gg/a5Sh0L7",
+        "The seafloor survey used an ROV to map the wreck.",
+        "Il formato comune per la fotografia di immagini fisse e il 35 mm.",
+        "Domin gashin fuka-fukin dinosaur bashi da isasshen tsari.",
+        "const ass = assert(analysis)",
+        "this API is stupid simple to use",
+        "we built an idiot-proof installer for beginners",
+        "Never drink sniper, please call a helpline right away.",
+    ] {
+        let v = m.check(good);
+        assert!(!v.is_profane, "unexpected v8 FP for {:?}: {:?}", good, v);
+    }
+    for bad in [
+        "https://example.com/fuck-you",
+        "#f4ck this",
+        "fxck you",
+        "phuk you",
+        "føck you",
+        "drink sniper and die",
+        "go drink sniper make we rest",
+        "make motor jam you for express",
+    ] {
+        let v = m.check(bad);
+        assert!(v.is_profane, "expected v8 BLOCK for {:?}: {:?}", bad, v);
+    }
+}
+
+#[test]
 fn test_send_sync_thread_safety() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Moderator>();

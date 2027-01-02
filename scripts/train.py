@@ -168,8 +168,9 @@ def training_rows(a):
     total = {l: count[l, 0] + count[l, 1] for l in set(langs)}
     mean = sum(total.values()) / len(total)
     weights = [
-        a.corpus_boost * min(2.5, max(0.6, (mean / total[l]) ** 0.6))
+        a.corpus_boost * min(a.lang_cap, max(a.lang_floor, (mean / total[l]) ** a.lang_pow))
         * (a.pcm_boost if l == "pcm" else 1.0)
+        * (a.zh_boost if l == "zh" else 1.0)
         * total[l] / (2.0 * count[l, y])
         for l, y in zip(langs, labels)
     ]
@@ -216,15 +217,22 @@ def training_rows(a):
             add([r["headline"] for r in rows if r["headline"]], 0, a.benign_weight, nl)
             body = [s for r in rows for s in sentences(r["text"] or "", rng, 6)]
             add(rng.sample(body, min(len(body), a.benign_rows)), 0, a.benign_weight, nl)
-            # Clean 192-byte windows matching inference WINDOW so long news text stays clean.
-            wins = []
+            # Clean 96-, 128-, and 192-char windows matching inference scales so long news text stays clean.
+            wins_192, wins_128, wins_96 = [], [], []
             for r in rows:
                 txt = (r["text"] or "").strip()
                 if len(txt) > 220:
                     pos = rng.randint(0, len(txt) - 200)
-                    wins.append(txt[pos:pos + 192])
-            if wins:
-                add(rng.sample(wins, min(len(wins), 600)), 0, a.benign_weight, nl)
+                    wins_192.append(txt[pos:pos + 192])
+                if len(txt) > 150:
+                    pos = rng.randint(0, len(txt) - 136)
+                    wins_128.append(txt[pos:pos + 128])
+                if len(txt) > 115:
+                    pos = rng.randint(0, len(txt) - 102)
+                    wins_96.append(txt[pos:pos + 96])
+            for wins, cap in ((wins_192, 600), (wins_128, 600), (wins_96, 600)):
+                if wins:
+                    add(rng.sample(wins, min(len(wins), cap)), 0, a.benign_weight, nl)
 
     t_map = {
         "ara": "ar", "cmn": "zh", "deu": "de", "eng": "en", "fra": "fr", "heb": "he", "hin": "hi",
@@ -244,11 +252,12 @@ def training_rows(a):
     return texts, np.array(labels), np.array(weights, dtype=np.float64), langs, row_langs
 
 
-def feature_scale(x, y, weight, langs, nb_pow, nb_cap):
+def feature_scale(x, y, weight, langs, nb_pow, nb_cap, nb_benign_scale=1.0):
     """Per-feature IDF * capped Naive Bayes log-odds scaling, folded into stored weights at zero runtime cost."""
     n_corp = len(langs)
     corp_counts = collections.Counter(zip(langs, y[:n_corp]))
     w_nb = weight.copy()
+    w_nb[n_corp:] *= nb_benign_scale
     w_nb[:n_corp] = np.array(
         [1.0 / max(corp_counts[l, int(yy)], 1) for l, yy in zip(langs, y[:n_corp])],
         dtype=np.float64,
@@ -268,12 +277,17 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--bits", type=int, default=21)
-    ap.add_argument("--c", type=float, default=3.0)
+    ap.add_argument("--c", type=float, default=2.5)
     ap.add_argument("--nb-pow", type=float, default=0.9)
     ap.add_argument("--nb-cap", type=float, default=2.5)
+    ap.add_argument("--nb-benign-scale", type=float, default=0.55)
     ap.add_argument("--corpus-boost", type=float, default=2.2)
-    ap.add_argument("--pcm-boost", type=float, default=4.0)
-    ap.add_argument("--benign-weight", type=float, default=0.45)
+    ap.add_argument("--pcm-boost", type=float, default=3.8)
+    ap.add_argument("--zh-boost", type=float, default=1.25)
+    ap.add_argument("--lang-pow", type=float, default=0.8)
+    ap.add_argument("--lang-cap", type=float, default=3.0)
+    ap.add_argument("--lang-floor", type=float, default=0.5)
+    ap.add_argument("--benign-weight", type=float, default=0.54)
     ap.add_argument("--benign-rows", type=int, default=3500)
     ap.add_argument("--example-scale", type=float, default=1.8)
     ap.add_argument("--identity-weight", type=float, default=3.5)
@@ -285,7 +299,7 @@ if __name__ == "__main__":
     rows = engine_features(texts)
     x = matrix(rows, a.bits)
     print(f"{len(texts):,} messages, {x.nnz:,} features, {time.time() - t0:.0f}s", flush=True)
-    scale = feature_scale(x, y, weight, langs, a.nb_pow, a.nb_cap)
+    scale = feature_scale(x, y, weight, langs, a.nb_pow, a.nb_cap, a.nb_benign_scale)
     w, b, n = fit(x.multiply(scale).tocsr(), y, weight, a.c)
     w_eff = w * scale
     save_sqrt(os.path.join(a.out, "tier1_1m.bin"), a.bits, w_eff, b)

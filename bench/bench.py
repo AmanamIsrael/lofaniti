@@ -196,6 +196,22 @@ def run(engine, split, verbose=True):
         for f, r in zip(h["functionality"].to_pylist(), engine(h["test_case"].to_pylist())):
             by[f].append(r)
         report["hatecheck_block_rate"] = {k: rate(v) for k, v in sorted(by.items())}
+        mhc_path = os.path.join(RAW, "hatecheck", "multi_test.parquet")
+        if os.path.exists(mhc_path):
+            mhc = pq.read_table(mhc_path)
+            m_langs = mhc["lang"].to_pylist()
+            m_texts = mhc["text"].to_pylist()
+            m_labels = [1 if y == "hateful" else 0 for y in mhc["is_hateful"].to_pylist()]
+            m_rows = engine(m_texts)
+            m_per = {}
+            for l in sorted(set(m_langs)):
+                idx = [i for i, x in enumerate(m_langs) if x == l]
+                m_per[l] = two_class([m_rows[i] for i in idx], [m_labels[i] for i in idx])
+            m_macro = {
+                k: round(sum(v[k] for v in m_per.values()) / len(m_per), 4)
+                for k in ("auc", "block_recall", "block_fpr", "flag_or_block_recall", "flag_or_block_fpr", "flag_or_block_bacc")
+            }
+            report["multi_hatecheck"] = {"macro": m_macro, "per_lang": m_per}
 
     sc = {}
     for name in ("clean", "toxic"):
@@ -230,6 +246,10 @@ def summary(r):
     if "jigsaw" in r:
         j = r["jigsaw"]
         print(f"       jigsaw  AUC {j['auc']:.4f} block recall {j['block_recall']:.3f} FPR {j['block_fpr']:.3f}")
+    if "multi_hatecheck" in r:
+        mh = r["multi_hatecheck"]["macro"]
+        print(f"       multiHC AUC {mh['auc']:.4f} | block: recall {mh['block_recall']:.3f} FPR {mh['block_fpr']:.3f} | "
+              f"flag+block BalAcc {mh['flag_or_block_bacc']:.4f}")
 
 
 if __name__ == "__main__":

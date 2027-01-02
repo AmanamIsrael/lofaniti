@@ -7,7 +7,7 @@ use crate::hash::ByteMap;
 use crate::normalize::{collapse_repeats_into, confusable_to_latin, leet_letter, normalize};
 use crate::phonetic::PhoneticEngine;
 use crate::policy::{Severity, Tier};
-use crate::scratch::{word_spans, Scratch, Token};
+use crate::scratch::{is_hex_color, is_opaque_url_segment, url_path_after_host, word_spans, Scratch, Token};
 use std::collections::BTreeSet;
 
 /// What the word table says about a word.
@@ -435,7 +435,14 @@ impl Tier0Engine {
             if chunk.len() < 3 || chunk.len() > 48 || !chunk.bytes().any(odd) || !chunk.bytes().any(|b| !odd(b)) {
                 continue;
             }
-            let word = chunk.trim_matches(|c| matches!(c, '.' | '-' | '_' | '~')).trim_end_matches('!').to_lowercase();
+            if is_hex_color(chunk) || is_in_opaque_url(&s.folded, chunk_start, chunk) {
+                continue;
+            }
+            let word = chunk
+                .trim_start_matches('#')
+                .trim_matches(|c| matches!(c, '.' | '-' | '_' | '~'))
+                .trim_end_matches('!')
+                .to_lowercase();
             // Markdown: `*bold*`, `**bold**`
             let mut word = word.as_str();
             while let Some(inner) = word.strip_prefix('*') {
@@ -694,9 +701,11 @@ const GUARDS: &[Guard] = &[
     },
     Guard {
         terms: &["ass", "asses"],
+        before: &["const", "let", "var", "def"],
         near: &["donkey", "donkeys", "mule", "jesus", "jerusalem", "balaam", "colt"],
         ..NO_GUARD
     },
+    Guard { terms: &["fukin"], before: &["fuka"], near: &["da", "na", "su", "ba", "dinosaur", "gashin"], ..NO_GUARD },
     // Food
     Guard {
         terms: &["faggot", "faggots"],
@@ -789,12 +798,29 @@ const GUARDS: &[Guard] = &[
         ..NO_GUARD
     },
     Guard {
-        terms: &["go die", "go and die", "kill yourself", "hang yourself", "end your life", "drink bleach"],
+        terms: &[
+            "go die",
+            "go and die",
+            "kill yourself",
+            "hang yourself",
+            "end your life",
+            "drink bleach",
+            "drink sniper",
+        ],
         lead: &["never", "not", "don", "dont", "stop", "telling", "help", "helpline"],
         after: &["for", "of", "in", "on", "out", "down"],
         ..NO_GUARD
     },
 ];
+
+fn is_in_opaque_url(folded: &str, chunk_start: usize, chunk: &str) -> bool {
+    if !is_opaque_url_segment(chunk) {
+        return false;
+    }
+    let start = folded[..chunk_start].rmatch_indices(char::is_whitespace).next().map_or(0, |(i, s)| i + s.len());
+    let end = folded[chunk_start..].find(char::is_whitespace).map_or(folded.len(), |i| chunk_start + i);
+    url_path_after_host(&folded[start..end]).is_some()
+}
 
 fn is_harmless(s: &Scratch, i: usize, len: usize, term: &str) -> bool {
     let has = |list: &[&str], range: std::ops::Range<usize>| {
