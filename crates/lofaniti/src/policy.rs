@@ -1,15 +1,15 @@
-//! Chat-infrastructure policy types, verdicts, actions, severities, and per-tenant configuration.
+//! Verdicts, actions, severities and per-tenant configuration.
 
 use std::collections::HashSet;
 
-/// Actionable moderation decision for high-volume chat systems.
+/// What to do with the message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Safe message: deliver normally.
+    /// Deliver it.
     Allow,
-    /// Borderline / moderate toxicity: deliver with warning, blur, or queue for review.
+    /// Deliver it with a warning, blur it, or queue it for review.
     Flag,
-    /// Severe profanity, slur, curse, or high-confidence abuse: block/reject message.
+    /// Reject it.
     Block,
 }
 
@@ -23,12 +23,14 @@ impl Action {
     }
 }
 
-/// Graded severity level for downstream logging, UX warnings, and strike systems.
+/// How bad the message is, for logs, warnings and strike systems.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
     None = 0,
     Mild = 1,
+    /// Swearing that is not aimed at anyone (`this is fucking great`), or a likely insult.
     Moderate = 2,
+    /// Slurs, threats, curses, sexual harassment, or a near-certain insult.
     Severe = 3,
 }
 
@@ -43,35 +45,29 @@ impl Severity {
     }
 }
 
-/// Which cascade tier resolved the verdict.
+/// Which part of the engine decided.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
-    CustomAllowlist,
     CustomBlocklist,
     Tier0Word,
     Tier0Phrase,
     Tier0Obfuscation,
-    Tier0TokenMax,
     Tier1Multilingual,
-    Tier2Contextual,
 }
 
 impl Tier {
     pub fn as_str(&self) -> &'static str {
         match self {
-            Tier::CustomAllowlist => "custom_allowlist",
             Tier::CustomBlocklist => "custom_blocklist",
             Tier::Tier0Word => "tier0_word",
             Tier::Tier0Phrase => "tier0_phrase",
             Tier::Tier0Obfuscation => "tier0_obfuscation",
-            Tier::Tier0TokenMax => "tier0_token_max",
             Tier::Tier1Multilingual => "tier1_multilingual",
-            Tier::Tier2Contextual => "tier2_contextual",
         }
     }
 }
 
-/// Learned 8 KB script/language routing group.
+/// The language group that the 8 KB router recognised.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LanguageRoute {
     Global,
@@ -87,57 +83,49 @@ impl LanguageRoute {
     }
 }
 
-/// Full structured moderation verdict returned by `Moderator::check`.
+/// The result of `Moderator::check`.
 #[derive(Clone, Debug)]
 pub struct Verdict {
+    /// True when `action` is `Block`.
     pub is_profane: bool,
     pub action: Action,
     pub severity: Severity,
-    /// Calibrated probability in `0.0..=1.0`.
+    /// Estimated probability that the message is abusive, `0.0..=1.0`.
     pub score: f32,
-    /// Raw Tier 1 signed margin score (useful for threshold tuning & telemetry).
+    /// The model's raw log-odds. Zero when Tier 0 or the blocklist decided.
     pub tier1_margin: f32,
     pub tier: Tier,
     pub route: LanguageRoute,
-    /// Optional matched term / phrase / trigger reason for moderator audit logs.
+    /// The term that matched, when a word list decided.
     pub matched: Option<String>,
-    /// End-to-end check latency in nanoseconds.
     pub latency_ns: u64,
 }
 
-/// Ready-to-use chat moderation presets.
+/// Ready-made settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyPreset {
-    /// Strict (kids / classroom / brand-safe communities): lower block/flag thresholds.
+    /// Children, classrooms, brand-safe communities. Blocks more, and is wrong more often.
     Strict,
-    /// Balanced (default for high-volume social, gaming & messaging apps).
+    /// The default, for social, gaming and messaging apps.
     Balanced,
-    /// Permissive (adult communities): only blocks severe slurs, explicit curses, or very high toxicity.
+    /// Adult communities. Swearing is flagged, and only severe abuse is blocked.
     Permissive,
 }
 
-/// Runtime configuration for `Moderator`.
+/// Settings for one `Moderator`.
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Probability threshold above which messages are `Flag`ged (default `0.42`).
+    /// Score at which the model flags a message.
     pub flag_threshold: f32,
-    /// Probability threshold above which messages are `Block`ed (default `0.55`).
+    /// Score at which the model blocks a message.
     pub block_threshold: f32,
-    /// Combined Tier 1+1.5 confident-clean logit below which Tier 2 ONNX is skipped (default `-1.7`).
-    pub cascade_clean_margin: f32,
-    /// Combined Tier 1+1.5 confident-toxic logit above which Tier 2 ONNX is skipped (default `2.0`).
-    pub cascade_toxic_margin: f32,
-    /// Learned 8 KB router threshold above which messages stay on African/Pidgin Rust tiers (default `-6.0`).
-    pub router_african_threshold: f32,
-    /// Blend weight on Tier 2 ONNX when escalated (`0.60` = 40% Tier 1 + 60% Tier 2).
-    pub tier2_blend_weight: f32,
-    /// Enable Tier 0 word/phrase/obfuscation/token-max fast path (default `true`).
+    /// A listed word blocks at this severity or above. Below it, the word only flags.
+    pub block_severity: Severity,
+    /// Use the word lists and the disguise checks. The model always runs.
     pub enable_tier0: bool,
-    /// Enable Tier 2 ONNX cascade when compiled with `onnx` feature and loaded (default `true`).
-    pub enable_tier2: bool,
-    /// Per-tenant custom lowercase allowlist words (never trigger Tier 0).
+    /// Words and phrases that never count against a message. Any case, accents or spelling tricks.
     pub extra_allowlist: HashSet<String>,
-    /// Per-tenant custom lowercase blocklist words/phrases (always Block).
+    /// Words and phrases that always block. They match whole words only.
     pub extra_blocklist: Vec<String>,
 }
 
@@ -149,43 +137,18 @@ impl Default for Config {
 
 impl Config {
     pub fn from_preset(preset: PolicyPreset) -> Self {
-        match preset {
-            PolicyPreset::Strict => Self {
-                flag_threshold: 0.35,
-                block_threshold: 0.48,
-                cascade_clean_margin: -2.0,
-                cascade_toxic_margin: 1.8,
-                router_african_threshold: -6.0,
-                tier2_blend_weight: 0.60,
-                enable_tier0: true,
-                enable_tier2: true,
-                extra_allowlist: HashSet::new(),
-                extra_blocklist: Vec::new(),
-            },
-            PolicyPreset::Balanced => Self {
-                flag_threshold: 0.45,
-                block_threshold: 0.50,
-                cascade_clean_margin: -1.7,
-                cascade_toxic_margin: 2.0,
-                router_african_threshold: -6.0,
-                tier2_blend_weight: 0.60,
-                enable_tier0: true,
-                enable_tier2: true,
-                extra_allowlist: HashSet::new(),
-                extra_blocklist: Vec::new(),
-            },
-            PolicyPreset::Permissive => Self {
-                flag_threshold: 0.62,
-                block_threshold: 0.78,
-                cascade_clean_margin: -1.3,
-                cascade_toxic_margin: 2.5,
-                router_african_threshold: -6.0,
-                tier2_blend_weight: 0.60,
-                enable_tier0: true,
-                enable_tier2: true,
-                extra_allowlist: HashSet::new(),
-                extra_blocklist: Vec::new(),
-            },
+        let (flag_threshold, block_threshold, block_severity) = match preset {
+            PolicyPreset::Strict => (0.35, 0.50, Severity::Moderate),
+            PolicyPreset::Balanced => (0.50, 0.75, Severity::Moderate),
+            PolicyPreset::Permissive => (0.70, 0.90, Severity::Severe),
+        };
+        Self {
+            flag_threshold,
+            block_threshold,
+            block_severity,
+            enable_tier0: true,
+            extra_allowlist: HashSet::new(),
+            extra_blocklist: Vec::new(),
         }
     }
 }

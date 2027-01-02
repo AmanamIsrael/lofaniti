@@ -1,21 +1,9 @@
-//! Audited Metaphone-lite phonetic signature matcher (zero-allocation hot path).
-//!
-//! Catches pronunciation-based spelling manipulations like:
-//! `"sok ma dik"`, `"suk mai dicc"`, `"phuck u"`, `"fok off"`, `"motha foka"`,
-//! `"son of a beech"`, `"thunda faya ur papa"`, `"god ponish u"`, `"ashawu"`, `"oloshu"`.
-//!
-//! Rules are bit-identical to `phonetic_token()` in `scripts/hillclimb_v5_and_export.py`
-//! and audited against 50k English dictionary words + 53k clean corpus sentences.
+//! Finds listed terms that are spelled the way they sound: `phuck u`, `sok ma dik`,
+//! `thunda faya ur papa`. Each word becomes a short signature without its vowels.
 
-use std::collections::{HashMap, HashSet};
-
-use crate::hash::fx_hash_fast;
-use crate::policy::Tier;
-use crate::tier0::Tier0Hit;
-use crate::xor_filter::Xor16Filter;
-
-const SEED_PHRASE_FIRST: u64 = 131;
-const SEED_WORD: u64 = 137;
+use crate::hash::ByteMap;
+use crate::scratch::Scratch;
+use crate::tier0::{is_phrase_gap, Class};
 
 /// Compute the Metaphone-lite phonetic skeleton of an ASCII lowercase `[a-z]+` token into `out`.
 /// Returns the number of bytes written to `out`.
@@ -107,8 +95,7 @@ pub fn phonetic_token_into(tok: &[u8], out: &mut [u8; 64]) -> usize {
 
     // 4. Collapse consecutive duplicate bytes into `a`
     let mut dlen = 0usize;
-    for i in 0..len {
-        let ch = b[i];
+    for &ch in &b[..len] {
         if dlen == 0 || a[dlen - 1] != ch {
             a[dlen] = ch;
             dlen += 1;
@@ -155,209 +142,57 @@ fn replace_seq(src: &[u8], dst: &mut [u8; 64], pat: &[u8], rep: &[u8]) -> usize 
     wi
 }
 
-#[derive(Clone, Debug)]
+/// One sound for each word.
+type Signature = Vec<Box<[u8]>>;
+
+/// Signatures of terms that people spell by ear, by their first word.
+#[derive(Clone, Debug, Default)]
 pub struct PhoneticEngine {
-    /// O(1) first-signature-token indexed phonetic phrases (e.g. "sk" -> ["sk m dk", "sk m kk", ...]).
-    phrases_by_first: HashMap<u64, Vec<Vec<u8>>>,
-    /// O(1) exact-verified single-word phonetic signatures (e.g. "mfkr", "ashl", "olS").
-    words: HashMap<u64, Vec<Vec<u8>>>,
-    byte_size: usize,
+    by_first: ByteMap<Box<[u8]>, Vec<Signature>>,
 }
 
 impl PhoneticEngine {
-    pub fn from_texts(phrases_txt: &str, words_txt: &str) -> Self {
-        let mut phrases_by_first: HashMap<u64, Vec<Vec<u8>>> = HashMap::new();
-        let mut words: HashMap<u64, Vec<Vec<u8>>> = HashMap::new();
-        let mut byte_size = 0usize;
-
-        for line in phrases_txt.lines().map(str::trim).filter(|s| s.len() >= 5) {
-            let bytes = line.as_bytes();
-            let first_end = bytes.iter().position(|&b| b == b' ').unwrap_or(bytes.len());
-            if first_end >= 1 && first_end < bytes.len() {
-                let fh = fx_hash_fast(&bytes[..first_end], SEED_PHRASE_FIRST);
-                byte_size += bytes.len();
-                phrases_by_first.entry(fh).or_default().push(bytes.to_vec());
-            }
-        }
-
-        for line in words_txt.lines().map(str::trim).filter(|s| s.len() >= 3) {
-            let bytes = line.as_bytes();
-            let wh = fx_hash_fast(bytes, SEED_WORD);
-            byte_size += bytes.len();
-            words.entry(wh).or_default().push(bytes.to_vec());
-        }
-
-        Self {
-            phrases_by_first,
-            words,
-            byte_size,
-        }
+    /// `signature` holds one or more sounds, for example `sk m dk`.
+    pub fn insert(&mut self, signature: &str) {
+        let words: Signature = signature.split(' ').map(|w| w.as_bytes().into()).collect();
+        self.by_first.entry(words[0].clone()).or_default().push(words);
     }
 
-    pub fn byte_size(&self) -> usize {
-        self.byte_size
-    }
-
-    /// Check normalized lowercase buffer `norm` for phonetic phrase or single-word evasions.
-    /// Zero heap allocations on the no-match fast path!
-    #[inline]
-    pub fn check(
-        &self,
-        norm: &[u8],
-        allow_words: &Xor16Filter,
-        extra_allow: &HashSet<String>,
-    ) -> Option<Tier0Hit> {
-        if self.phrases_by_first.is_empty() && self.words.is_empty() {
-            return None;
+    /// The first place where the message sounds like a listed term, as (first token, tokens).
+    pub fn find(&self, s: &mut Scratch) -> Option<(usize, usize)> {
+        s.sounds.clear();
+        s.sound_ends.clear();
+        let mut buf = [0u8; 64];
+        for t in &s.tokens {
+            let word = &s.norm[t.start..t.end];
+            if !t.exempt && word.iter().all(u8::is_ascii_lowercase) {
+                let len = phonetic_token_into(word, &mut buf);
+                s.sounds.extend_from_slice(&buf[..len]);
+            }
+            s.sound_ends.push(s.sounds.len());
         }
-
-        // Build space-separated phonetic signature sequence into a stack buffer
-        // while simultaneously checking single-word phonetic signatures (for [a-z]{5,}).
-        let mut pbuf = [0u8; 1024];
-        let mut plen = 0usize;
-        let mut tok_spans = [(0u16, 0u16); 256];
-        let mut tok_allowed = [false; 256];
-        let mut n_toks = 0usize;
-        let mut sig_tmp = [0u8; 64];
-
-        let mut i = 0usize;
-        let nlen = norm.len();
-        while i < nlen {
-            while i < nlen && !norm[i].is_ascii_lowercase() {
-                i += 1;
-            }
-            let start = i;
-            while i < nlen && norm[i].is_ascii_lowercase() {
-                i += 1;
-            }
-            let tok = &norm[start..i];
-            if tok.is_empty() {
-                continue;
-            }
-
-            let slen = phonetic_token_into(tok, &mut sig_tmp);
-            if slen == 0 {
-                continue;
-            }
-            let sig = &sig_tmp[..slen];
-
-            let is_extra_allowed = !extra_allow.is_empty()
-                && std::str::from_utf8(tok)
-                    .map(|s| extra_allow.contains(s))
-                    .unwrap_or(false);
-
-            // Single-word phonetic check (only tokens >= 5 ASCII letters, respecting allowlist)
-            if tok.len() >= 5 && !self.words.is_empty() {
-                let allowed = allow_words.contains(tok) || is_extra_allowed;
-                if !allowed {
-                    if self.word_sig_matches(sig) {
-                        return Some(Tier0Hit {
-                            tier: Tier::Tier0Obfuscation,
-                            matched: format!(
-                                "phonetic:{}",
-                                String::from_utf8_lossy(tok)
-                            ),
-                        });
+        let sound = |i: usize| &s.sounds[if i == 0 { 0 } else { s.sound_ends[i - 1] }..s.sound_ends[i]];
+        for (i, token) in s.tokens.iter().enumerate() {
+            let word = &s.norm[token.start..token.end];
+            let listed = |sig: &[u8], phrases: bool| {
+                self.by_first.get(sig).into_iter().flatten().find(|words| match words.len() {
+                    1 => word.len() >= 5 && token.class != Some(Class::Allow),
+                    n => {
+                        phrases
+                            && i + n <= s.tokens.len()
+                            && s.tokens[i..i + n].windows(2).all(|t| is_phrase_gap(&s.norm[t[0].end..t[1].start]))
+                            && (1..n).all(|k| sound(i + k) == &*words[k])
                     }
-                    // Also check singular stem for trailing `-s`/`-z` plurals (`bloejobs`, `buttplugz`, `cumshotz`)
-                    if tok.len() >= 6 && matches!(tok[tok.len() - 1], b's' | b'z') {
-                        let mut sing_tmp = [0u8; 64];
-                        let sing_len = phonetic_token_into(&tok[..tok.len() - 1], &mut sing_tmp);
-                        if sing_len >= 3 && self.word_sig_matches(&sing_tmp[..sing_len]) {
-                            return Some(Tier0Hit {
-                                tier: Tier::Tier0Obfuscation,
-                                matched: format!(
-                                    "phonetic:{}",
-                                    String::from_utf8_lossy(tok)
-                                ),
-                            });
-                        }
-                    }
-                }
+                })
+            };
+            if let Some(words) = listed(sound(i), true) {
+                return Some((i, words.len()));
             }
-
-            // Append to phonetic phrase buffer (if near capacity on huge diluted text, check & reset tail)
-            if n_toks >= tok_spans.len() || plen + 1 + slen > pbuf.len() {
-                if let Some(hit) = self.match_phrases(&pbuf[..plen], &tok_spans[..n_toks], &tok_allowed[..n_toks]) {
-                    return Some(hit);
-                }
-                // Keep last 4 tokens in case a phrase straddles the chunk boundary
-                let keep = n_toks.min(4);
-                if keep > 0 {
-                    let keep_start = tok_spans[n_toks - keep].0 as usize;
-                    let keep_len = plen - keep_start;
-                    pbuf.copy_within(keep_start..plen, 0);
-                    for k in 0..keep {
-                        let (s, l) = tok_spans[n_toks - keep + k];
-                        tok_spans[k] = (s - keep_start as u16, l);
-                        tok_allowed[k] = tok_allowed[n_toks - keep + k];
-                    }
-                    plen = keep_len;
-                    n_toks = keep;
-                } else {
-                    plen = 0;
-                    n_toks = 0;
-                }
-            }
-
-            if plen > 0 {
-                pbuf[plen] = b' ';
-                plen += 1;
-            }
-            let s_off = plen as u16;
-            pbuf[plen..plen + slen].copy_from_slice(sig);
-            plen += slen;
-            tok_spans[n_toks] = (s_off, slen as u16);
-            tok_allowed[n_toks] = is_extra_allowed;
-            n_toks += 1;
-        }
-
-        if n_toks >= 2 && !self.phrases_by_first.is_empty() {
-            return self.match_phrases(&pbuf[..plen], &tok_spans[..n_toks], &tok_allowed[..n_toks]);
-        }
-        None
-    }
-
-    #[inline]
-    fn word_sig_matches(&self, sig: &[u8]) -> bool {
-        let wh = fx_hash_fast(sig, SEED_WORD);
-        self.words
-            .get(&wh)
-            .map_or(false, |cands| cands.iter().any(|c| c.as_slice() == sig))
-    }
-
-    #[inline]
-    fn match_phrases(
-        &self,
-        pbuf: &[u8],
-        tok_spans: &[(u16, u16)],
-        tok_allowed: &[bool],
-    ) -> Option<Tier0Hit> {
-        for (ti, &(start_u16, len_u16)) in tok_spans.iter().enumerate() {
-            let start = start_u16 as usize;
-            let len = len_u16 as usize;
-            let first = &pbuf[start..start + len];
-            let fh = fx_hash_fast(first, SEED_PHRASE_FIRST);
-            if let Some(cands) = self.phrases_by_first.get(&fh) {
-                let rem = &pbuf[start..];
-                for ph in cands {
-                    if rem.len() >= ph.len() && &rem[..ph.len()] == ph.as_slice() {
-                        let right_ok = rem.len() == ph.len() || rem[ph.len()] == b' ';
-                        if right_ok {
-                            let ph_words = ph.iter().filter(|&&b| b == b' ').count() + 1;
-                            let end_ti = (ti + ph_words).min(tok_allowed.len());
-                            if tok_allowed[ti..end_ti].iter().any(|&a| a) {
-                                continue;
-                            }
-                            return Some(Tier0Hit {
-                                tier: Tier::Tier0Obfuscation,
-                                matched: format!(
-                                    "phonetic:{}",
-                                    String::from_utf8_lossy(ph)
-                                ),
-                            });
-                        }
-                    }
+            // Plurals: `bloejobs`, `buttplugz`
+            if word.len() >= 6 && word.is_ascii() && matches!(word.last(), Some(b's' | b'z')) && !token.exempt {
+                let len = phonetic_token_into(&word[..word.len() - 1], &mut buf);
+                if len >= 3 && listed(&buf[..len], false).is_some() {
+                    return Some((i, 1));
                 }
             }
         }

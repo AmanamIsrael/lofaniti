@@ -12,11 +12,10 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/AmanamIsrael/lofaniti"
-description = "Ultra-fast (ns-to-us) multilingual profanity and toxicity moderation engine in Rust with Nigerian Pidgin support and optional ONNX cascade."
+description = "Finds profanity and abuse in chat messages, in microseconds. Nigerian Pidgin and 20 other languages."
 
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-panic = "abort"
 strip = "symbols"

@@ -1,1084 +1,797 @@
-//! Tier 0 nanosecond-to-microsecond word, phrase, obfuscation, and Token-Max detector.
+//! Tier 0: word lists, and the tricks people use to hide listed words.
+//!
+//! `weights/terms.tsv` holds every term with its kind. Terms go through the same normalizer as
+//! messages when the engine loads.
 
-use std::collections::{HashMap, HashSet};
-
-use crate::hash::fx_hash_fast;
-use crate::normalize::{collapse_repeats_into, fold_confusable_char, is_evasion_sep};
+use crate::hash::ByteMap;
+use crate::normalize::{collapse_repeats_into, confusable_to_latin, leet_letter, normalize};
 use crate::phonetic::PhoneticEngine;
-use crate::policy::Tier;
-use crate::xor_filter::Xor16Filter;
+use crate::policy::{Severity, Tier};
+use crate::scratch::{word_spans, Scratch, Token};
+use std::collections::BTreeSet;
 
-#[derive(Clone, Debug)]
-pub struct TokenMax4K {
-    shift: u32,
-    thresh: i32,
-    weights: Vec<i8>,
+/// What the word table says about a word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Class {
+    /// A harmless word that contains a bad one (`Scunthorpe`, `cocktail`).
+    Allow,
+    /// Swearing. Bad manners, but not aimed at anyone by itself.
+    Swear,
+    /// A slur, threat, curse, sexual harassment or strong insult.
+    Severe,
 }
 
-impl TokenMax4K {
-    pub fn from_bytes(data: &[u8]) -> Result<Self, String> {
-        if data.len() < 12 {
-            return Err("tokenmax blob too short".into());
+impl Class {
+    fn severity(self) -> Severity {
+        match self {
+            Class::Allow => Severity::None,
+            Class::Swear => Severity::Moderate,
+            Class::Severe => Severity::Severe,
         }
-        let bits = u32::from_le_bytes(data[0..4].try_into().unwrap());
-        let m = u32::from_le_bytes(data[4..8].try_into().unwrap()) as usize;
-        let thresh = i32::from_le_bytes(data[8..12].try_into().unwrap());
-        if data.len() != 12 + m {
-            return Err(format!("tokenmax size mismatch: {} != {}", data.len(), 12 + m));
+    }
+}
+
+pub struct Hit {
+    pub tier: Tier,
+    pub severity: Severity,
+    pub matched: String,
+    /// False when the word is too mild for the policy, or when it is quoted (`he called me a ...`).
+    pub blocks: bool,
+}
+
+type Word = Box<[u8]>;
+
+/// Phrases, found by their first word.
+#[derive(Clone, Debug)]
+pub struct Phrases<T> {
+    by_first: ByteMap<Word, Vec<(Vec<Word>, T)>>,
+}
+
+impl<T> Default for Phrases<T> {
+    fn default() -> Self {
+        Self { by_first: ByteMap::default() }
+    }
+}
+
+impl<T> Phrases<T> {
+    pub fn insert(&mut self, term: &str, value: T) {
+        let norm = normalize(term);
+        let words: Vec<Word> = word_spans(norm.as_bytes()).map(|(s, e)| norm.as_bytes()[s..e].into()).collect();
+        if let Some(first) = words.first() {
+            self.by_first.entry(collapse(first).as_slice().into()).or_default().push((words, value));
         }
-        let weights: Vec<i8> = data[12..].iter().map(|&b| b as i8).collect();
-        Ok(Self {
-            shift: 64 - bits,
-            thresh,
-            weights,
+    }
+
+    fn has_word(&self, word: &[u8]) -> bool {
+        self.by_first
+            .get(collapse(word).as_slice())
+            .into_iter()
+            .flatten()
+            .any(|(words, _)| words.len() == 1 && *words[0] == *word)
+    }
+
+    /// The phrases that start at token `i`, with their length in words.
+    pub fn at<'a>(&'a self, s: &'a Scratch, i: usize) -> impl Iterator<Item = (&'a T, usize)> + 'a {
+        let first = if self.by_first.is_empty() { &[] } else { s.word(i) };
+        let found =
+            if has_double(first) { self.by_first.get(collapse(first).as_slice()) } else { self.by_first.get(first) };
+        found.into_iter().flatten().filter_map(move |(words, value)| {
+            let tokens = s.tokens.get(i..i + words.len())?;
+            let joined = tokens.windows(2).all(|t| is_phrase_gap(&s.norm[t[0].end..t[1].start]));
+            let same = tokens.iter().zip(words).all(|(t, w)| is_same_word(&s.norm[t.start..t.end], w));
+            (joined && same).then_some((value, words.len()))
         })
     }
+}
 
-    #[inline]
-    pub fn is_profane_token(&self, tok: &[u8]) -> bool {
-        if tok.len() < 4 || !tok.is_ascii() {
-            return false;
-        }
-        let mut tbuf = [0u8; 130];
-        let tlen = tok.len().min(128);
-        tbuf[0] = b'<';
-        tbuf[1..1 + tlen].copy_from_slice(&tok[..tlen]);
-        tbuf[1 + tlen] = b'>';
-        let full = &tbuf[..tlen + 2];
-        let l = full.len();
-        let mut acc = 0i32;
-        for n in 2..=5usize {
-            if l < n {
-                continue;
-            }
-            let seed = n as u64;
-            for i in 0..=(l - n) {
-                let idx = (fx_hash_fast(&full[i..i + n], seed) >> self.shift) as usize;
-                acc += unsafe { *self.weights.get_unchecked(idx) } as i32;
-            }
-        }
-        acc > self.thresh
-    }
+/// Terms that count inside a longer word: `unfuckingbelievable`, 你这个傻逼滚蛋吧.
+#[derive(Clone, Debug)]
+pub struct Parts<T> {
+    /// One bit for each hash of three bytes. Almost every position in a message stops here.
+    starts: [u64; 32],
+    by_start: ByteMap<[u8; 3], Vec<(Word, T)>>,
+}
 
-    pub fn byte_size(&self) -> usize {
-        12 + self.weights.len()
+impl<T> Default for Parts<T> {
+    fn default() -> Self {
+        Self { starts: [0; 32], by_start: ByteMap::default() }
     }
 }
 
-#[derive(Clone, Debug)]
-struct PhraseEntry {
-    raw: String,
-    tokens: Vec<Vec<u8>>,
-    collapsed: Vec<Vec<u8>>,
+impl<T> Parts<T> {
+    fn bit(b: &[u8]) -> (usize, u64) {
+        let h = (b[0] as usize).wrapping_mul(7) ^ (b[1] as usize).wrapping_mul(61) ^ (b[2] as usize).wrapping_mul(509);
+        ((h >> 6) % 32, 1 << (h % 64))
+    }
+
+    /// `term` is normalized and has at least three bytes.
+    fn insert(&mut self, term: &[u8], value: T) {
+        let (i, bit) = Self::bit(term);
+        self.starts[i] |= bit;
+        self.by_start.entry([term[0], term[1], term[2]]).or_default().push((term.into(), value));
+    }
+
+    fn remove(&mut self, term: &[u8]) {
+        self.by_start.values_mut().for_each(|terms| terms.retain(|(t, _)| **t != *term));
+    }
+
+    pub fn find<'a>(&'a self, word: &'a [u8]) -> impl Iterator<Item = &'a T> + 'a {
+        word.windows(3)
+            .enumerate()
+            .filter(|(_, three)| {
+                let (i, bit) = Self::bit(three);
+                self.starts[i] & bit != 0
+            })
+            .filter_map(|(at, three)| Some((at, self.by_start.get(three)?)))
+            .flat_map(move |(at, terms)| terms.iter().filter(move |(t, _)| word[at..].starts_with(t)))
+            .map(|(_, value)| value)
+    }
+}
+
+/// The words and phrases that one tenant always blocks.
+#[derive(Default)]
+pub struct Blocklist {
+    phrases: Phrases<String>,
+    parts: Parts<String>,
+}
+
+impl Blocklist {
+    pub fn insert(&mut self, term: &str) {
+        let norm = normalize(term);
+        let norm = norm.trim();
+        if is_part(norm) {
+            self.parts.insert(norm.as_bytes(), term.into());
+        } else {
+            self.phrases.insert(norm, term.into());
+        }
+    }
+
+    pub fn find<'a>(&'a self, s: &'a Scratch) -> Option<&'a str> {
+        let whole = |i| self.phrases.at(s, i).next().map(|(term, _)| term);
+        (0..s.tokens.len()).find_map(|i| whole(i).or_else(|| self.parts.find(s.word(i)).next())).map(String::as_str)
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct Tier0Engine {
-    pub severe_words: Xor16Filter,
-    pub collapsed_words: Xor16Filter,
-    pub allow_words: Xor16Filter,
-    pub token_max: TokenMax4K,
-    phrases: Vec<PhraseEntry>,
-    /// O(1) first-word-hash indexed multi-word severe phrases (token-based, resilient to hyphens/extra whitespace).
-    phrases_by_first: HashMap<u64, Vec<usize>>,
-    /// O(1) first-word-collapsed-hash index for repeat-stretched phrase starts (`eaaaaat my booty`).
-    phrases_by_first_collapsed: HashMap<u64, Vec<usize>>,
-    pub phrases_byte_size: usize,
-    pub stems: Vec<Vec<u8>>,
-    /// Audited Metaphone-lite phonetic matcher (catches "sok ma dik", "phuck u", "thunda faya ur papa").
-    pub phonetic: PhoneticEngine,
-}
-
-pub struct Tier0Hit {
-    pub tier: Tier,
-    pub matched: String,
+    words: ByteMap<Word, Class>,
+    /// The same words, found without their doubled letters. Used for words that have some (`fuuck`).
+    stretched: ByteMap<Word, Vec<(Word, Class)>>,
+    parts: Parts<Class>,
+    phrases: Phrases<(String, Class)>,
+    /// Words that people hide with symbols (`f***`), by first letter.
+    masked: ByteMap<char, Vec<(Vec<char>, Class)>>,
+    phonetic: PhoneticEngine,
+    byte_size: usize,
 }
 
 impl Tier0Engine {
-    pub fn from_blobs(
-        severe_bin: &[u8],
-        collapsed_bin: &[u8],
-        allow_bin: &[u8],
-        tokmax_bin: &[u8],
-        phrases_txt: &str,
-        stems_txt: &str,
-        phonetic_phrases_txt: &str,
-        phonetic_words_txt: &str,
-    ) -> Result<Self, String> {
-        let severe_words = Xor16Filter::from_bytes(severe_bin)?;
-        let collapsed_words = Xor16Filter::from_bytes(collapsed_bin)?;
-        let allow_words = Xor16Filter::from_bytes(allow_bin)?;
-        let token_max = TokenMax4K::from_bytes(tokmax_bin)?;
-
-        let mut phrases: Vec<PhraseEntry> = Vec::new();
-        let mut phrases_by_first: HashMap<u64, Vec<usize>> = HashMap::new();
-        let mut phrases_by_first_collapsed: HashMap<u64, Vec<usize>> = HashMap::new();
-        let mut phrases_byte_size = 0usize;
-        let mut col_tmp = [0u8; 64];
-
-        for line in phrases_txt.lines().map(str::trim).filter(|s| s.len() >= 4) {
-            let bytes = line.as_bytes();
-            let mut toks: Vec<Vec<u8>> = Vec::new();
-            let mut cols: Vec<Vec<u8>> = Vec::new();
-            let mut p = 0usize;
-            while p < bytes.len() {
-                while p < bytes.len() && !is_word_byte(bytes[p]) {
-                    p += 1;
-                }
-                let s = p;
-                while p < bytes.len() && is_word_byte(bytes[p]) {
-                    p += 1;
-                }
-                if p > s {
-                    let tok = &bytes[s..p];
-                    toks.push(tok.to_vec());
-                    if tok.is_ascii() {
-                        let cl = collapse_repeats_into(tok, &mut col_tmp);
-                        cols.push(col_tmp[..cl].to_vec());
-                    } else {
-                        cols.push(tok.to_vec());
-                    }
-                }
-            }
-            if toks.len() >= 2 {
-                let idx = phrases.len();
-                let fh = fx_hash_fast(&toks[0], 99);
-                phrases_by_first.entry(fh).or_default().push(idx);
-                if toks[0].is_ascii() && cols[0].len() >= 3 {
-                    let fhc = fx_hash_fast(&cols[0], 101);
-                    phrases_by_first_collapsed.entry(fhc).or_default().push(idx);
-                }
-                phrases_byte_size += bytes.len();
-                phrases.push(PhraseEntry {
-                    raw: line.to_string(),
-                    tokens: toks,
-                    collapsed: cols,
-                });
+    /// Read `kind<TAB>term` lines. Kinds: `allow` (before the others), `swear`, `severe`, `swear-part`, `severe-part`,
+    /// `masked`, `sound`.
+    pub fn from_terms(text: &str) -> Result<Self, String> {
+        let mut t = Self {
+            words: ByteMap::default(),
+            stretched: ByteMap::default(),
+            parts: Parts::default(),
+            phrases: Phrases::default(),
+            masked: ByteMap::default(),
+            phonetic: PhoneticEngine::default(),
+            byte_size: text.len(),
+        };
+        let mut masked = Vec::new();
+        for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.is_empty() && !l.starts_with('#')) {
+            let (kind, term) = line.split_once('\t').ok_or_else(|| format!("terms line {}: no tab", n + 1))?;
+            match kind {
+                "allow" => t.add(term, Class::Allow),
+                "swear" => t.add(term, Class::Swear),
+                "severe" => t.add(term, Class::Severe),
+                "swear-part" if term.len() >= 3 => t.parts.insert(term.as_bytes(), Class::Swear),
+                "severe-part" if term.len() >= 3 => t.parts.insert(term.as_bytes(), Class::Severe),
+                "masked" => masked.push(term),
+                "sound" => t.phonetic.insert(term),
+                _ => return Err(format!("terms line {}: unknown kind {kind:?}", n + 1)),
             }
         }
+        for term in masked {
+            let class = t.class_of(term.as_bytes()).or_else(|| t.parts.find(term.as_bytes()).max().copied());
+            let class = class.ok_or_else(|| format!("masked term {term:?} is not in the word list"))?;
+            let letters: Vec<char> = term.chars().collect();
+            t.masked.entry(letters[0]).or_default().push((letters, class));
+        }
+        Ok(t)
+    }
 
-        let stems: Vec<Vec<u8>> = stems_txt
-            .lines()
-            .map(str::trim)
-            .filter(|s| s.len() >= 4)
-            .map(|s| s.as_bytes().to_vec())
-            .collect();
-        let phonetic = PhoneticEngine::from_texts(phonetic_phrases_txt, phonetic_words_txt);
-        Ok(Self {
-            severe_words,
-            collapsed_words,
-            allow_words,
-            token_max,
-            phrases,
-            phrases_by_first,
-            phrases_by_first_collapsed,
-            phrases_byte_size,
-            stems,
-            phonetic,
-        })
+    fn add(&mut self, term: &str, class: Class) {
+        let norm = normalize(term);
+        let norm = norm.trim();
+        if word_spans(norm.as_bytes()).nth(1).is_some() {
+            self.phrases.insert(norm, (norm.to_string(), class));
+        } else if is_part(norm) {
+            self.parts.insert(norm.as_bytes(), class);
+        } else {
+            // A word on both lists is allowed: `k1ke` is a slur, but Kike is a name.
+            if self.class_of(norm.as_bytes()) == Some(Class::Allow) {
+                return;
+            }
+            self.words.insert(norm.as_bytes().into(), class);
+            let short = collapse(norm.as_bytes());
+            if class != Class::Allow && short.as_slice().len() >= 3 {
+                self.stretched.entry(short.as_slice().into()).or_default().push((norm.as_bytes().into(), class));
+            }
+        }
     }
 
     pub fn byte_size(&self) -> usize {
-        self.severe_words.byte_size()
-            + self.collapsed_words.byte_size()
-            + self.allow_words.byte_size()
-            + self.token_max.byte_size()
-            + self.phrases_byte_size
-            + self.stems.iter().map(Vec::len).sum::<usize>()
-            + self.phonetic.byte_size()
+        self.byte_size
     }
 
-    /// Strict censored-star matcher (`f*ck`, `s**t`, `b*tch`, `c*nt`, `wh*re`, `d*ck`, `cl*t`, `p*ssy`, `a**`, `b**bs`).
-    /// Does NOT trigger on Python exponentiation (`a**2`, `a**b`) or shell globs (`feedback*`, `foo*.bak`, `b*patch`).
+    /// The tenant allows this term.
+    pub fn forget(&mut self, term: &str) {
+        self.parts.remove(normalize(term).trim().as_bytes());
+    }
+
     #[inline]
-    fn check_censor_stars(raw: &str, extra_allow: &HashSet<String>) -> Option<&'static str> {
-        if !raw.as_bytes().contains(&b'*') {
-            return None;
-        }
-        for tok in raw.split(|c: char| {
-            !c.is_ascii_alphanumeric() && !matches!(c, '*' | '@' | '$' | '!' | '.' | '-' | '_')
-        }) {
-            if !tok.as_bytes().contains(&b'*') || tok.len() < 3 || tok.len() > 32 {
+    pub fn class_of(&self, word: &[u8]) -> Option<Class> {
+        self.words.get(word).copied()
+    }
+
+    /// Exact word, or the same word with letters repeated.
+    fn look_up(&self, word: &[u8]) -> Option<Class> {
+        self.class_of(word).or_else(|| {
+            let terms = has_double(word).then(|| self.stretched.get(collapse(word).as_slice())).flatten()?;
+            terms.iter().filter(|(term, _)| is_same_word(word, term)).map(|(_, class)| *class).max()
+        })
+    }
+
+    /// Returns the first hit that blocks, or else the worst one that does not. Tokens of a hit
+    /// that does not block become exempt, so the model judges the rest of the message alone.
+    pub fn check(&self, s: &mut Scratch, allowed: &Phrases<()>, block_severity: Severity) -> Option<Hit> {
+        let mut found = Found { allowed, block_severity, soft: None };
+        let scan = self
+            .check_tokens(s, &mut found)
+            .and_then(|()| self.check_spaced(s, &mut found))
+            .and_then(|()| self.check_disguised(s, &mut found))
+            .and_then(|()| self.check_sounds(s, &mut found));
+        scan.err().or(found.soft)
+    }
+
+    fn check_tokens(&self, s: &mut Scratch, found: &mut Found<'_>) -> Result<(), Hit> {
+        for i in 0..s.tokens.len() {
+            let token = s.tokens[i];
+            if token.exempt {
                 continue;
             }
-            let mut trimmed = tok
-                .trim_matches(|c: char| matches!(c, '.' | '-' | '_'))
-                .trim_end_matches('!');
-            // Strip balanced outer markdown `*` (`**f*ck**` -> `f*ck`, `**feedback**` -> `feedback`)
-            while trimmed.len() >= 2 && trimmed.starts_with('*') && trimmed.ends_with('*') {
-                trimmed = &trimmed[1..trimmed.len() - 1];
-            }
-            // Strip unmatched leading `*` (`*feedback` -> `feedback`)
-            trimmed = trimmed.trim_start_matches('*');
-            if !trimmed.as_bytes().contains(&b'*') || trimmed.len() < 3 || trimmed.len() > 24 {
+            let phrase = self.phrases.at(s, i).find(|((text, _), len)| {
+                !s.tokens[i..i + len].iter().any(|t| t.exempt) && !is_harmless(s, i, *len, text)
+            });
+            if let Some(((text, class), len)) = phrase {
+                if *class != Class::Allow {
+                    let quoted = is_quoted(s, i);
+                    found.add(Tier::Tier0Phrase, *class, text.as_bytes(), quoted)?;
+                }
+                s.tokens[i..i + len].iter_mut().for_each(|t| t.exempt = true);
                 continue;
             }
-
-            let mut low = [0u8; 24];
-            let l = trimmed.len();
-            for (i, b) in trimmed.bytes().enumerate() {
-                low[i] = b.to_ascii_lowercase();
-            }
-            let w = &low[..l];
-            if !extra_allow.is_empty() {
-                if let Ok(s) = std::str::from_utf8(w) {
-                    if extra_allow.contains(s) {
-                        continue;
-                    }
-                }
-            }
-
-            // `a**` / `a*$` standalone (exact 3 chars) or `a**hole*` / `a$$hole*` / `a*$hole*`
-            // Never triggers on Python `a**2`, `a**b`, etc.
-            if w == b"a**" || w == b"a*$" {
-                return Some("a**");
-            }
-            if (w.starts_with(b"a**h") || w.starts_with(b"a$$h") || w.starts_with(b"a*$h"))
-                && w.contains(&b'*')
-                && (w.ends_with(b"ole") || w.ends_with(b"oles") || w.ends_with(b"0le") || w.ends_with(b"0les"))
-            {
-                return Some("a**hole");
-            }
-
-            // Strip trailing single `*` for glob-safe matching (`feedback*` -> no `*` left -> skipped!)
-            let core = strip_trailing_stars(w);
-            if !core.contains(&b'*') || core.len() < 4 {
+            let word = s.word(i);
+            if word.len() < 3 || token.class == Some(Class::Allow) {
                 continue;
             }
-
-            if match_censored_fuck(core) {
-                return Some("f*ck");
-            }
-            if match_censored_shit(core) {
-                return Some("s**t");
-            }
-            if match_censored_bitch(core) {
-                return Some("b*tch");
-            }
-            if match_censored_cunt(core) {
-                return Some("c*nt");
-            }
-            if match_censored_whore(core) {
-                return Some("wh*re");
-            }
-            if match_censored_dick(core) {
-                return Some("d*ck");
-            }
-            if match_censored_clit(core) {
-                return Some("cl*t");
-            }
-            if match_censored_pussy(core) {
-                return Some("p*ssy");
-            }
-            if match_censored_tits_boobs(core) {
-                return Some("t*ts/b**bs");
-            }
-        }
-        None
-    }
-
-    /// Detect spaced/punctuated letter runs like `f u c k`, `s.h.i.t`, `c  l  i  t`, `c/l/i/t`, `a c l i t`.
-    #[inline]
-    fn check_spaced_evasion(&self, norm: &[u8], extra_allow: &HashSet<String>) -> Option<Tier0Hit> {
-        let len = norm.len();
-        let mut i = 0usize;
-        let mut joined = [0u8; 32];
-        let mut collapsed = [0u8; 32];
-
-        while i + 4 < len {
-            if norm[i].is_ascii_lowercase()
-                && (i == 0 || !norm[i - 1].is_ascii_alphanumeric())
-                && is_evasion_sep(norm[i + 1])
-            {
-                let mut j = i;
-                let mut k = 0usize;
-                while j < len && norm[j].is_ascii_lowercase() && k < joined.len() {
-                    joined[k] = norm[j];
-                    k += 1;
-                    // Allow 1 or 2 consecutive evasion separator bytes (`c l i t`, `c  l  i  t`, `f . u . c . k`)
-                    let mut sep_end = j + 1;
-                    while sep_end < len && sep_end < j + 4 && is_evasion_sep(norm[sep_end]) {
-                        sep_end += 1;
-                    }
-                    if sep_end > j + 1
-                        && sep_end < len
-                        && norm[sep_end].is_ascii_lowercase()
-                        && (sep_end + 1 == len || !norm[sep_end + 1].is_ascii_alphanumeric())
-                    {
-                        j = sep_end;
-                        continue;
-                    }
-                    break;
-                }
-                if k >= 3 {
-                    let cand = &joined[..k];
-                    if let Some(hit) = self.match_spaced_candidate(cand, &mut collapsed, extra_allow) {
-                        return Some(hit);
-                    }
-                    // Handle single-letter prefix words (`a c l i t`, `i f u c k`, `a b o o b s`, `u c u n t`)
-                    if k >= 4 && matches!(cand[0], b'a' | b'i' | b'u') {
-                        if let Some(hit) = self.match_spaced_candidate(&cand[1..], &mut collapsed, extra_allow) {
-                            return Some(hit);
-                        }
-                    }
-                }
-                i = j + 1;
-            } else {
-                i += 1;
-            }
-        }
-        None
-    }
-
-    #[inline]
-    fn match_spaced_candidate(
-        &self,
-        cand: &[u8],
-        collapsed: &mut [u8; 32],
-        extra_allow: &HashSet<String>,
-    ) -> Option<Tier0Hit> {
-        if self.allow_words.contains(cand) || is_extra_allowed(cand, extra_allow) {
-            return None;
-        }
-        if self.severe_words.contains(cand) {
-            return Some(Tier0Hit {
-                tier: Tier::Tier0Obfuscation,
-                matched: String::from_utf8_lossy(cand).into_owned(),
-            });
-        }
-        let cl = collapse_repeats_into(cand, collapsed);
-        if cl >= 4 && self.collapsed_words.contains(&collapsed[..cl]) {
-            return Some(Tier0Hit {
-                tier: Tier::Tier0Obfuscation,
-                matched: String::from_utf8_lossy(&collapsed[..cl]).into_owned(),
-            });
-        }
-        None
-    }
-
-    /// Secondary check for `1 -> l` leetspeak (`c1it`, `di1do`, `d11do`, `b1owjob`, `f1eshlight`, `s1ut`, `a$$h01e`)
-    /// and leading/trailing leet-symbol decorations (`@clit`, `$clit`, `+clit`, `clit@`, `boobs$`).
-    /// Only runs when raw text contains `'1'`, `'@'`, `'$'`, or `'+'`.
-    fn check_raw_leet_fallbacks(
-        &self,
-        raw: &str,
-        extra_allow: &HashSet<String>,
-    ) -> Option<Tier0Hit> {
-        let rb = raw.as_bytes();
-        let has_one = rb.contains(&b'1');
-        let has_sym = rb.iter().any(|&b| matches!(b, b'@' | b'$' | b'+'));
-        if !has_one && !has_sym {
-            return None;
-        }
-
-        let mut buf = [0u8; 64];
-        let mut col = [0u8; 64];
-        for tok in raw.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '@' | '$' | '+' | '!' | '|')) {
-            let tb = tok.as_bytes();
-            if tb.len() < 3 || tb.len() > 48 {
+            let Some((tier, class)) = self.judge_word(word, token.class) else { continue };
+            if is_harmless(s, i, 1, std::str::from_utf8(word).unwrap_or("")) {
+                s.tokens[i].exempt = true;
                 continue;
             }
-            // Leading/trailing `@`/`$`/`+` decoration fallback (`@clit`, `$clit`, `+clit`, `clit@`, `boobs$`)
-            if has_sym
-                && (matches!(tb[0], b'@' | b'$' | b'+')
-                    || matches!(tb[tb.len() - 1], b'@' | b'$' | b'+'))
-            {
-                let stripped = tok.trim_matches(|c: char| matches!(c, '@' | '$' | '+' | '!' | '|'));
-                let sb = stripped.as_bytes();
-                if sb.len() >= 3 && sb.len() <= buf.len() && sb.iter().any(|b| b.is_ascii_alphabetic()) {
-                    let mut n = 0usize;
-                    for &b in sb {
-                        buf[n] = match b {
-                            b'A'..=b'Z' => b + 32,
-                            b'@' | b'4' => b'a',
-                            b'3' => b'e',
-                            b'1' | b'!' | b'|' => b'i',
-                            b'0' => b'o',
-                            b'$' | b'5' => b's',
-                            b'7' | b'+' => b't',
-                            _ => b,
-                        };
-                        n += 1;
-                    }
-                    let cand = &buf[..n];
-                    if !self.allow_words.contains(cand) && !is_extra_allowed(cand, extra_allow) {
-                        if self.severe_words.contains(cand) {
-                            return Some(Tier0Hit {
-                                tier: Tier::Tier0Word,
-                                matched: String::from_utf8_lossy(cand).into_owned(),
-                            });
-                        }
-                    }
-                }
-            }
+            found.add(tier, class, word, is_quoted(s, i))?;
+            s.tokens[i].exempt = true;
+        }
+        Ok(())
+    }
 
-            // `1 -> l` leetspeak fallback (`c1it`, `d11do`, `b1owjob`, `f1eshlight`, `s1ut`, `a$$h01e`)
-            if has_one && tb.contains(&b'1') && tb.iter().any(|b| b.is_ascii_alphabetic()) {
-                let mut one_pos = [0usize; 3];
-                let mut one_cnt = 0usize;
-                let mut n = 0usize;
-                for &b in tb {
-                    if n >= buf.len() {
-                        break;
-                    }
-                    let mapped = match b {
-                        b'A'..=b'Z' => b + 32,
-                        b'@' | b'4' => b'a',
-                        b'3' => b'e',
-                        b'0' => b'o',
-                        b'$' | b'5' => b's',
-                        b'7' | b'+' => b't',
-                        b'1' => {
-                            if one_cnt < 3 {
-                                one_pos[one_cnt] = n;
-                                one_cnt += 1;
-                            }
-                            b'i'
-                        }
-                        b'!' | b'|' => b'i',
-                        _ => b,
-                    };
-                    buf[n] = mapped;
-                    n += 1;
-                }
-                if one_cnt > 0 && n >= 3 {
-                    // Try all 2^one_cnt - 1 masks where at least one `'1'` becomes `'l'`
-                    let limit = 1usize << one_cnt;
-                    for mask in 1..limit {
-                        let mut cand = buf;
-                        for bit in 0..one_cnt {
-                            if (mask & (1 << bit)) != 0 {
-                                cand[one_pos[bit]] = b'l';
-                            }
-                        }
-                        let sl = &cand[..n];
-                        if self.allow_words.contains(sl) || is_extra_allowed(sl, extra_allow) {
-                            continue;
-                        }
-                        if self.severe_words.contains(sl) {
-                            return Some(Tier0Hit {
-                                tier: Tier::Tier0Obfuscation,
-                                matched: String::from_utf8_lossy(sl).into_owned(),
-                            });
-                        }
-                        let cl = collapse_repeats_into(sl, &mut col);
-                        if cl >= 4 && self.collapsed_words.contains(&col[..cl]) {
-                            return Some(Tier0Hit {
-                                tier: Tier::Tier0Obfuscation,
-                                matched: String::from_utf8_lossy(&col[..cl]).into_owned(),
-                            });
-                        }
-                        if n >= 5 {
-                            for st in &self.stems {
-                                if find_subslice(sl, st).is_some() {
-                                    return Some(Tier0Hit {
-                                        tier: Tier::Tier0Obfuscation,
-                                        matched: String::from_utf8_lossy(sl).into_owned(),
-                                    });
-                                }
-                            }
-                        }
-                    }
+    fn judge_word(&self, word: &[u8], exact: Option<Class>) -> Option<(Tier, Class)> {
+        if let Some(class) = exact {
+            return Some((Tier::Tier0Word, class));
+        }
+        if let Some(class) = self.look_up(word).filter(|c| *c != Class::Allow) {
+            return Some((Tier::Tier0Obfuscation, class));
+        }
+        if word.is_ascii() {
+            // `bitch2`, `69slut`
+            let core = trim(word, |b| b.is_ascii_digit());
+            if core.len() >= 4 && core.len() < word.len() {
+                match self.class_of(core) {
+                    Some(Class::Allow) => return None,
+                    Some(class) => return Some((Tier::Tier0Word, class)),
+                    None => {}
                 }
             }
+        } else if let Some(latin) = all_lookalikes(word) {
+            // A whole word of Cyrillic letters that look Latin: `тітѕ`
+            return self.look_up(&latin).filter(|c| *c != Class::Allow).map(|c| (Tier::Tier0Obfuscation, c));
+        }
+        if word.len() >= 5 {
+            return self.parts.find(word).max().map(|c| (Tier::Tier0Word, *c));
         }
         None
     }
 
-    /// Check pure-Cyrillic/Greek Latin-confusable tokens of >= 4 chars (e.g. `тітѕ` -> `tits`,
-    /// `тіттіеѕ` -> `titties`, `соосһіе` -> `coochie`) where `has_latin` was false.
-    #[inline]
-    fn check_pure_confusable_token(
-        &self,
-        tok: &[u8],
-        extra_allow: &HashSet<String>,
-    ) -> Option<Tier0Hit> {
-        let s = std::str::from_utf8(tok).ok()?;
-        let mut ascii = [0u8; 48];
-        let mut n = 0usize;
-        for ch in s.chars() {
-            if n >= ascii.len() {
-                return None;
-            }
-            let lc = ch.to_lowercase().next()?;
-            let mapped = if lc.is_ascii_lowercase() {
-                lc as u8
-            } else {
-                fold_confusable_char(lc)?
-            };
-            ascii[n] = mapped;
-            n += 1;
-        }
-        if n < 4 {
-            return None;
-        }
-        let cand = &ascii[..n];
-        if self.allow_words.contains(cand) || is_extra_allowed(cand, extra_allow) {
-            return None;
-        }
-        if self.severe_words.contains(cand) {
-            return Some(Tier0Hit {
-                tier: Tier::Tier0Obfuscation,
-                matched: String::from_utf8_lossy(cand).into_owned(),
-            });
-        }
-        let mut col = [0u8; 48];
-        let cl = collapse_repeats_into(cand, &mut col);
-        if cl >= 4 && self.collapsed_words.contains(&col[..cl]) {
-            return Some(Tier0Hit {
-                tier: Tier::Tier0Obfuscation,
-                matched: String::from_utf8_lossy(&col[..cl]).into_owned(),
-            });
-        }
-        None
-    }
-
-    #[inline]
-    fn match_phrase_at(
-        &self,
-        norm: &[u8],
-        spans: &[(usize, usize)],
-        ti: usize,
-        cands: &[usize],
-        extra_allow: &HashSet<String>,
-    ) -> Option<Tier0Hit> {
-        let mut col_tmp = [0u8; 64];
-        'phrase: for &pidx in cands {
-            let ph = &self.phrases[pidx];
-            let plen = ph.tokens.len();
-            if ti + plen > spans.len() {
-                continue;
-            }
-            // Verify every token & separator in the phrase
-            for j in 0..plen {
-                let (s, e) = spans[ti + j];
-                if j > 0 {
-                    let prev_e = spans[ti + j - 1].1;
-                    if !is_phrase_sep(&norm[prev_e..s]) {
-                        continue 'phrase;
-                    }
-                }
-                let tok = &norm[s..e];
-                if is_extra_allowed(tok, extra_allow) {
-                    continue 'phrase;
-                }
-                if tok != ph.tokens[j].as_slice() {
-                    if tok.is_ascii() && has_double_byte(tok) {
-                        let cl = collapse_repeats_into(tok, &mut col_tmp);
-                        if &col_tmp[..cl] != ph.collapsed[j].as_slice() {
-                            continue 'phrase;
-                        }
-                    } else {
-                        continue 'phrase;
-                    }
-                }
-            }
-            if is_benign_phrase_context(norm, spans, ti, &ph.raw) {
-                continue 'phrase;
-            }
-            return Some(Tier0Hit {
-                tier: Tier::Tier0Phrase,
-                matched: ph.raw.clone(),
-            });
-        }
-        None
-    }
-
-    /// Check normalized padded buffer `padded` (`b" " + norm + b" "`) and raw text.
-    #[inline]
-    pub fn check(
-        &self,
-        raw: &str,
-        padded: &[u8],
-        extra_allow: &HashSet<String>,
-    ) -> Option<Tier0Hit> {
-        let norm = &padded[1..padded.len() - 1];
-
-        // Context guard for literal benign dog breeding phrase
-        let has_benign_bitch = is_benign_bitch_context(norm);
-
-        // 1. Censored stars (`f*ck`, `s**t`, `c*nt`, `b*tch`, `cl*t`, etc.)
-        if let Some(m) = Self::check_censor_stars(raw, extra_allow) {
-            return Some(Tier0Hit {
-                tier: Tier::Tier0Obfuscation,
-                matched: m.to_string(),
-            });
-        }
-
-        // 2. Spaced-letter evasion (`f u c k`, `s.h.i.t`, `c  l  i  t`, `a c l i t`)
-        if let Some(hit) = self.check_spaced_evasion(norm, extra_allow) {
-            return Some(hit);
-        }
-
-        // 3. Collect token spans once (stack-allocated fast path for <= 256 tokens)
-        let mut stack_spans = [(0usize, 0usize); 256];
-        let mut n_spans = 0usize;
-        let mut heap_spans: Vec<(usize, usize)> = Vec::new();
-        let len = norm.len();
-        let mut i = 0usize;
-        while i < len {
-            while i < len && !is_word_byte(norm[i]) {
-                i += 1;
-            }
-            let start = i;
-            while i < len && is_word_byte(norm[i]) {
-                i += 1;
-            }
-            if i > start {
-                if heap_spans.is_empty() && n_spans < stack_spans.len() {
-                    stack_spans[n_spans] = (start, i);
-                    n_spans += 1;
-                } else {
-                    if heap_spans.is_empty() {
-                        heap_spans.reserve(n_spans + 32);
-                        heap_spans.extend_from_slice(&stack_spans[..n_spans]);
-                    }
-                    heap_spans.push((start, i));
-                }
-            }
-        }
-        let spans: &[(usize, usize)] = if heap_spans.is_empty() {
-            &stack_spans[..n_spans]
-        } else {
-            &heap_spans
+    /// Letters typed one by one: `f u c k`, `s.h.i.t`, `(f)(u)(c)(k)`.
+    fn check_spaced(&self, s: &mut Scratch, found: &mut Found<'_>) -> Result<(), Hit> {
+        let is_single = |t: &Token| {
+            let b = s.norm[t.start];
+            !t.exempt && t.end - t.start == if b < 0x80 { 1 } else { 2 }
         };
-
-        // 4. Single-pass token scan: O(1) first-word phrase check -> allowlist -> XOR16 -> stems -> Token-Max 4K
-        let mut collapsed_buf = [0u8; 64];
-        let has_phrases = !self.phrases_by_first.is_empty() && spans.len() >= 2;
-        for (ti, &(start, end)) in spans.iter().enumerate() {
-            let tok = &norm[start..end];
-
-            // O(1) multi-word severe phrase check (works across spaces, hyphens, tabs, newlines, underscores, dots!)
-            if has_phrases {
-                let fh = fx_hash_fast(tok, 99);
-                if let Some(cands) = self.phrases_by_first.get(&fh) {
-                    if let Some(hit) = self.match_phrase_at(norm, spans, ti, cands, extra_allow) {
-                        return Some(hit);
-                    }
-                }
-                if tok.is_ascii() && has_double_byte(tok) {
-                    let cl = collapse_repeats_into(tok, &mut collapsed_buf);
-                    if cl >= 3 {
-                        let fhc = fx_hash_fast(&collapsed_buf[..cl], 101);
-                        if let Some(cands) = self.phrases_by_first_collapsed.get(&fhc) {
-                            if let Some(hit) = self.match_phrase_at(norm, spans, ti, cands, extra_allow) {
-                                return Some(hit);
-                            }
-                        }
-                    }
-                }
+        let mut i = 0;
+        while i < s.tokens.len() {
+            let mut end = i;
+            while end < s.tokens.len()
+                && is_single(&s.tokens[end])
+                && (end == i || s.tokens[end].start - s.tokens[end - 1].end <= 3)
+            {
+                end += 1;
             }
-
-            if tok.len() < 3 {
-                continue;
-            }
-            if has_benign_bitch && tok == b"bitch" {
-                continue;
-            }
-            if self.allow_words.contains(tok) || is_extra_allowed(tok, extra_allow) {
-                continue;
-            }
-
-            if self.severe_words.contains(tok) {
-                if !is_benign_word_context(norm, spans, ti, tok) {
-                    return Some(Tier0Hit {
-                        tier: Tier::Tier0Word,
-                        matched: String::from_utf8_lossy(tok).into_owned(),
-                    });
+            if end - i >= 3 {
+                let joined: Vec<u8> = s.tokens[i..end].iter().flat_map(|t| &s.norm[t.start..t.end]).copied().collect();
+                let letters = joined.iter().filter(|b| !b.is_ascii_digit()).count();
+                let digits_ok = letters == joined.len() || (letters >= 2 && joined.len() >= 4);
+                // `a c l i t`, `i f u c k`
+                let after_short_word = matches!(joined[0], b'a' | b'i' | b'u') && joined.len() >= 4;
+                let hit = if digits_ok {
+                    self.look_up_leet(&joined)
+                        .or_else(|| after_short_word.then(|| self.look_up_leet(&joined[1..])).flatten())
+                } else {
+                    None
+                };
+                if let Some((word, class)) = hit {
+                    found.add(Tier::Tier0Obfuscation, class, &word, false)?;
+                    s.tokens[i..end].iter_mut().for_each(|t| t.exempt = true);
                 }
             }
+            i = end.max(i + 1);
+        }
+        Ok(())
+    }
 
-            if tok.is_ascii() {
-                let cl = collapse_repeats_into(tok, &mut collapsed_buf);
-                if cl >= 3 && self.collapsed_words.contains(&collapsed_buf[..cl]) {
-                    if !is_benign_word_context(norm, spans, ti, tok) {
-                        return Some(Tier0Hit {
-                            tier: Tier::Tier0Obfuscation,
-                            matched: String::from_utf8_lossy(&collapsed_buf[..cl]).into_owned(),
-                        });
+    /// Try every reading of a word with digits or symbols for letters. `1` can be `i` or `l`.
+    fn look_up_leet(&self, word: &[u8]) -> Option<(Vec<u8>, Class)> {
+        let is_one = |b: &u8| matches!(b, b'1' | b'!' | b'|');
+        let ones = word.iter().filter(|b| is_one(b)).count().min(4);
+        for reading in 0..1u32 << ones {
+            let mut nth = 0;
+            let plain: Option<Vec<u8>> = word
+                .iter()
+                .map(|b| match b {
+                    b'a'..=b'z' | 0x80.. => Some(*b),
+                    b'8' => Some(b'b'),
+                    b'9' => Some(b'g'),
+                    b if is_one(b) => {
+                        nth += 1;
+                        Some(if nth <= ones && reading >> (nth - 1) & 1 == 1 { b'l' } else { b'i' })
                     }
-                }
-                if tok.len() >= 5 {
-                    for st in &self.stems {
-                        if find_subslice(tok, st).is_some() {
-                            return Some(Tier0Hit {
-                                tier: Tier::Tier0Word,
-                                matched: String::from_utf8_lossy(tok).into_owned(),
-                            });
-                        }
-                    }
-                    if self.token_max.is_profane_token(tok) {
-                        return Some(Tier0Hit {
-                            tier: Tier::Tier0TokenMax,
-                            matched: String::from_utf8_lossy(tok).into_owned(),
-                        });
-                    }
-                }
-            } else if let Some(hit) = self.check_pure_confusable_token(tok, extra_allow) {
-                return Some(hit);
+                    b => leet_letter(*b),
+                })
+                .collect();
+            let plain = plain?;
+            match self.look_up(&plain) {
+                Some(Class::Allow) => return None,
+                Some(class) => return Some((plain, class)),
+                None => {}
+            }
+            if let Some(class) = self.parts.find(&plain).max().copied() {
+                return Some((plain, class));
             }
         }
-
-        // 5. Raw `1 -> l` leetspeak and `@mention` fallback (zero cost if no `'1'`/`'@'` in raw text)
-        if let Some(hit) = self.check_raw_leet_fallbacks(raw, extra_allow) {
-            return Some(hit);
-        }
-
-        // 6. Audited Metaphone-lite phonetic signature pass ("sok ma dik", "motha foka", "thunda faya ur papa")
-        if let Some(hit) = self.phonetic.check(norm, &self.allow_words, extra_allow) {
-            return Some(hit);
-        }
-
         None
     }
-}
 
-/// Shared benign dog-breeding context detector used by both Tier 0 and Tier 1.
-#[inline]
-pub fn is_benign_bitch_context(buf: &[u8]) -> bool {
-    if find_subslice(buf, b"female bitch").is_some() || find_subslice(buf, b"bitch dog").is_some() {
-        return true;
-    }
-    if find_subslice(buf, b"bitch who").is_some() {
-        return find_subslice(buf, b"dog").is_some()
-            || find_subslice(buf, b"pupp").is_some()
-            || find_subslice(buf, b"kennel").is_some()
-            || find_subslice(buf, b"breed").is_some()
-            || find_subslice(buf, b"litter").is_some();
-    }
-    false
-}
-
-/// Context guards for high-precision single words that have well-known non-sexual meanings
-/// (ornithology `blue-footed boobies` / `great tits`, geography `Cooch Behar`, texting `i thot ...`).
-#[inline]
-fn is_benign_word_context(norm: &[u8], spans: &[(usize, usize)], ti: usize, tok: &[u8]) -> bool {
-    match tok {
-        b"boobies" => {
-            find_subslice(norm, b"blue-footed").is_some()
-                || find_subslice(norm, b"blue footed").is_some()
-                || find_subslice(norm, b"red-footed").is_some()
-                || find_subslice(norm, b"red footed").is_some()
-                || find_subslice(norm, b"masked boobies").is_some()
-                || find_subslice(norm, b"brown boobies").is_some()
-                || find_subslice(norm, b"galapagos").is_some()
-                || find_subslice(norm, b"seabird").is_some()
-        }
-        b"tits" => {
-            let prev = if ti > 0 {
-                &norm[spans[ti - 1].0..spans[ti - 1].1]
-            } else {
-                b""
-            };
-            let has_bird_ctx = find_subslice(norm, b"bird").is_some()
-                || find_subslice(norm, b"feeder").is_some()
-                || find_subslice(norm, b"ornitholog").is_some()
-                || find_subslice(norm, b"species").is_some()
-                || find_subslice(norm, b"nest").is_some()
-                || find_subslice(norm, b"parus").is_some();
-            matches!(
-                prev,
-                b"blue" | b"coal" | b"tufted" | b"marsh" | b"willow" | b"crested" | b"bearded" | b"tailed"
-            ) || has_bird_ctx
-        }
-        b"cooch" => {
-            let next = if ti + 1 < spans.len() {
-                &norm[spans[ti + 1].0..spans[ti + 1].1]
-            } else {
-                b""
-            };
-            next == b"behar"
-        }
-        b"thot" => {
-            // Casual texting shorthand for "thought": "i thot you were...", "i thot so"
-            let prev = if ti > 0 {
-                &norm[spans[ti - 1].0..spans[ti - 1].1]
-            } else {
-                b""
-            };
-            prev == b"i" && ti + 1 < spans.len()
-        }
-        _ => false,
-    }
-}
-
-/// Context guards for multi-word phrases that appear literally in medical, historical, trade,
-/// pet, or harassment-reporting contexts.
-#[inline]
-fn is_benign_phrase_context(norm: &[u8], spans: &[(usize, usize)], ti: usize, phrase: &str) -> bool {
-    let prev = if ti > 0 {
-        &norm[spans[ti - 1].0..spans[ti - 1].1]
-    } else {
-        b""
-    };
-    match phrase {
-        "deep throat" => {
-            find_subslice(norm, b"swab").is_some()
-                || find_subslice(norm, b"infection").is_some()
-                || find_subslice(norm, b"cough").is_some()
-                || find_subslice(norm, b"strep").is_some()
-                || find_subslice(norm, b"culture").is_some()
-                || find_subslice(norm, b"doctor").is_some()
-                || find_subslice(norm, b"clearing").is_some()
-                || find_subslice(norm, b"watergate").is_some()
-                || find_subslice(norm, b"mark felt").is_some()
-                || find_subslice(norm, b"nixon").is_some()
-        }
-        "glory hole" | "glory holes" => {
-            find_subslice(norm, b"glassblow").is_some()
-                || find_subslice(norm, b"furnace").is_some()
-                || find_subslice(norm, b"molten").is_some()
-                || find_subslice(norm, b"spillway").is_some()
-                || find_subslice(norm, b"monticello").is_some()
-                || find_subslice(norm, b"dam ").is_some()
-                || find_subslice(norm, b"overflow").is_some()
-        }
-        "hand job" | "hand jobs" => matches!(
-            prev,
-            b"other" | b"second" | b"first" | b"helping" | b"left" | b"right" | b"free" | b"upper" | b"steady" | b"extra"
-        ),
-        "foot job" | "foot jobs" => {
-            matches!(
-                prev,
-                b"one" | b"two" | b"three" | b"four" | b"five" | b"six" | b"seven" | b"eight" | b"nine" | b"ten" | b"twelve" | b"square" | b"linear" | b"cubic"
-            ) || prev.iter().all(|b| b.is_ascii_digit()) && !prev.is_empty()
-                || find_subslice(norm, b"job site").is_some()
-        }
-        "rim job" | "rim jobs" => {
-            find_subslice(norm, b"wheel").is_some()
-                || find_subslice(norm, b"alloy").is_some()
-                || find_subslice(norm, b"tire").is_some()
-                || find_subslice(norm, b"tyre").is_some()
-                || find_subslice(norm, b"mechanic").is_some()
-                || find_subslice(norm, b"bicycle").is_some()
-                || find_subslice(norm, b"powder coat").is_some()
-        }
-        "doggy style" => {
-            find_subslice(norm, b"puppy").is_some()
-                || find_subslice(norm, b"dog ").is_some()
-                || find_subslice(norm, b"swim").is_some()
-                || find_subslice(norm, b"swam").is_some()
-                || find_subslice(norm, b"pool").is_some()
-                || find_subslice(norm, b"paddle").is_some()
-                || find_subslice(norm, b"raincoat").is_some()
-        }
-        "send nudes" | "send me nudes" => {
-            find_subslice(norm, b"never send").is_some()
-                || find_subslice(norm, b"never to send").is_some()
-                || find_subslice(norm, b"don't send").is_some()
-                || find_subslice(norm, b"dont send").is_some()
-                || find_subslice(norm, b"not to send").is_some()
-                || find_subslice(norm, b"not send").is_some()
-                || find_subslice(norm, b"asking her to send").is_some()
-                || find_subslice(norm, b"asking him to send").is_some()
-                || find_subslice(norm, b"asking me to send").is_some()
-                || find_subslice(norm, b"asked her to send").is_some()
-                || find_subslice(norm, b"asked him to send").is_some()
-                || find_subslice(norm, b"asked me to send").is_some()
-                || find_subslice(norm, b"report him").is_some()
-                || find_subslice(norm, b"report her").is_some()
-                || find_subslice(norm, b"report them").is_some()
-                || find_subslice(norm, b"sextortion").is_some()
-        }
-        _ => false,
-    }
-}
-
-#[inline(always)]
-fn is_extra_allowed(tok: &[u8], extra_allow: &HashSet<String>) -> bool {
-    if extra_allow.is_empty() {
-        return false;
-    }
-    std::str::from_utf8(tok)
-        .map(|s| extra_allow.contains(s))
-        .unwrap_or(false)
-}
-
-#[inline(always)]
-fn is_word_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b >= 0x80
-}
-
-#[inline(always)]
-fn has_double_byte(tok: &[u8]) -> bool {
-    let mut i = 1;
-    while i < tok.len() {
-        if tok[i] == tok[i - 1] {
-            return true;
-        }
-        i += 1;
-    }
-    false
-}
-
-/// Valid inter-token separator inside a multi-word phrase:
-/// pure whitespace (`" "`, `"  "`, `"\n"`, `"\t"`), or a single connector (`"-"`, `"_"`, `"."`, `"/"`).
-/// Rejects clause/sentence punctuation like `", "`, `". "`, `"; "`, `": "`, `"? "`, `"! "`.
-#[inline(always)]
-fn is_phrase_sep(sep: &[u8]) -> bool {
-    if sep.is_empty() {
-        return false;
-    }
-    if sep.len() == 1 && matches!(sep[0], b'-' | b'_' | b'.' | b'/') {
-        return true;
-    }
-    sep.iter().all(|&b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
-}
-
-#[inline(always)]
-fn strip_trailing_stars(w: &[u8]) -> &[u8] {
-    let mut end = w.len();
-    while end > 0 && w[end - 1] == b'*' {
-        end -= 1;
-    }
-    &w[..end]
-}
-
-fn match_censored_fuck(w: &[u8]) -> bool {
-    let rest = if let Some(r) = w.strip_prefix(b"mother") {
-        r
-    } else if let Some(r) = w.strip_prefix(b"m0ther") {
-        r
-    } else if let Some(r) = w.strip_prefix(b"m*ther") {
-        r
-    } else if let Some(r) = w.strip_prefix(b"cluster") {
-        r
-    } else {
-        w
-    };
-    if rest.len() < 4 || rest[0] != b'f' {
-        return false;
-    }
-    // f + (u|4|@|*){1,2} + (c|*) + k + optional suffix
-    for u_len in 1..=2usize {
-        let c_idx = 1 + u_len;
-        let k_idx = c_idx + 1;
-        if k_idx >= rest.len() {
-            continue;
-        }
-        let u_ok = rest[1..c_idx]
-            .iter()
-            .all(|&b| matches!(b, b'*' | b'u' | b'4' | b'@'));
-        let c_ok = matches!(rest[c_idx], b'c' | b'*');
-        let k_ok = rest[k_idx] == b'k';
-        if u_ok && c_ok && k_ok {
-            let stem = &rest[..=k_idx];
-            let suf = &rest[k_idx + 1..];
-            let suf_ok = matches!(
-                suf,
-                b"" | b"s" | b"er" | b"ers" | b"ed" | b"ing" | b"in" | b"face" | b"head" | b"wad" | b"tard" | b"wit" | b"off"
-            );
-            if suf_ok && (stem.contains(&b'*') || w.starts_with(b"m*ther")) {
-                return true;
+    /// Words with symbols in them: `f***`, `s#it`, `c1it`, `$hit`, `b-tch`.
+    fn check_disguised(&self, s: &mut Scratch, found: &mut Found<'_>) -> Result<(), Hit> {
+        let mut exempt = BTreeSet::new();
+        let splits = |c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    ',' | ';'
+                        | ':'
+                        | '"'
+                        | '\''
+                        | '('
+                        | ')'
+                        | '['
+                        | ']'
+                        | '{'
+                        | '}'
+                        | '<'
+                        | '>'
+                        | '/'
+                        | '\\'
+                        | '?'
+                        | '='
+                        | '`'
+                )
+        };
+        for chunk in s.folded.split(splits) {
+            let odd = |b: u8| !b.is_ascii_alphabetic() && b < 0x80;
+            if chunk.len() < 3 || chunk.len() > 48 || !chunk.bytes().any(odd) || !chunk.bytes().any(|b| !odd(b)) {
+                continue;
+            }
+            let word = chunk.trim_matches(|c| matches!(c, '.' | '-' | '_' | '~')).trim_end_matches('!').to_lowercase();
+            // Markdown: `*bold*`, `**bold**`
+            let mut word = word.as_str();
+            while let Some(inner) = word.strip_prefix('*') {
+                word = inner.strip_suffix('*').unwrap_or(inner);
+            }
+            let hit = self.look_up_symbols(word).or_else(|| self.look_up_mask(word));
+            if let Some((word, class)) = hit {
+                found.add(Tier::Tier0Obfuscation, class, &word, false)?;
+                let norm = normalize(chunk);
+                exempt.extend(word_spans(norm.as_bytes()).map(|(a, b)| norm.as_bytes()[a..b].to_vec()));
             }
         }
+        if !exempt.is_empty() {
+            let Scratch { norm, tokens, .. } = s;
+            tokens.iter_mut().for_each(|t| t.exempt |= exempt.contains(&norm[t.start..t.end]));
+        }
+        Ok(())
     }
-    false
+
+    fn look_up_symbols(&self, word: &str) -> Option<(Vec<u8>, Class)> {
+        let b = word.as_bytes();
+        let is_leet = |b: u8| b.is_ascii_digit() || leet_letter(b).is_some();
+        let letters = b.iter().filter(|b| b.is_ascii_lowercase()).count();
+        // The normalizer has decoded everything else. A short code such as `A55` is not a word.
+        let undecided = b.iter().any(|b| matches!(b, b'1' | b'!' | b'|' | b'8' | b'9'));
+        let digit_edge = b.first()?.is_ascii_digit() || b.last()?.is_ascii_digit();
+        let edge = is_leet(b[0]) || is_leet(b[b.len() - 1]);
+        if !(undecided || edge) || letters < 1 || b.len() < if digit_edge || undecided { 4 } else { 3 } {
+            return None;
+        }
+        self.look_up_leet(b)
+    }
+
+    fn look_up_mask(&self, word: &str) -> Option<(Vec<u8>, Class)> {
+        let pattern = read_mask(word)?;
+        let words = self.masked.get(&pattern[0])?;
+        let (letters, class) = words.iter().find(|(w, _)| mask_hides(&pattern, w))?;
+        Some((letters.iter().collect::<String>().into_bytes(), *class))
+    }
+
+    /// Words spelled by ear: `phuck`, `sok ma dik`.
+    fn check_sounds(&self, s: &mut Scratch, found: &mut Found<'_>) -> Result<(), Hit> {
+        let Some((i, len)) = self.phonetic.find(s) else { return Ok(()) };
+        let text = s.norm[s.tokens[i].start..s.tokens[i + len - 1].end].to_vec();
+        let quoted = is_quoted(s, i);
+        found.add(Tier::Tier0Obfuscation, Class::Severe, &text, quoted)?;
+        s.tokens[i..i + len].iter_mut().for_each(|t| t.exempt = true);
+        Ok(())
+    }
 }
 
-fn match_censored_shit(w: &[u8]) -> bool {
-    let rest = if let Some(r) = w.strip_prefix(b"bull") {
-        r
-    } else if let Some(r) = w.strip_prefix(b"horse") {
-        r
-    } else if let Some(r) = w.strip_prefix(b"dip") {
-        r
-    } else if let Some(r) = w.strip_prefix(b"bat") {
-        r
-    } else if let Some(r) = w.strip_prefix(b"ape") {
-        r
-    } else {
-        w
+struct Found<'a> {
+    /// Terms of the tenant. The exempt tokens cover plain words, and this covers disguised ones.
+    allowed: &'a Phrases<()>,
+    block_severity: Severity,
+    soft: Option<Hit>,
+}
+
+impl Found<'_> {
+    /// `Err` carries a hit that blocks, so that `?` stops the scan.
+    fn add(&mut self, tier: Tier, class: Class, matched: &[u8], quoted: bool) -> Result<(), Hit> {
+        if self.allowed.has_word(matched) {
+            return Ok(());
+        }
+        let severity = class.severity();
+        let blocks = severity >= self.block_severity && !quoted;
+        let hit = Hit { tier, severity, matched: String::from_utf8_lossy(matched).into_owned(), blocks };
+        if blocks {
+            return Err(hit);
+        }
+        if self.soft.as_ref().is_none_or(|s| severity > s.severity) {
+            self.soft = Some(hit);
+        }
+        Ok(())
+    }
+}
+
+/// Talk about a word, not use of it: `he called me a ...`, `the word ...`, `someone wrote ... on it`.
+fn is_quoted(s: &Scratch, i: usize) -> bool {
+    let before: Vec<&[u8]> = s.tokens[i.saturating_sub(6)..i]
+        .iter()
+        .rev()
+        .map(|t| &s.norm[t.start..t.end])
+        .skip_while(|w| matches!(*w, b"a" | b"an" | b"the"))
+        .collect();
+    match before.first().copied() {
+        Some(
+            b"word" | b"words" | b"term" | b"slur" | b"insult" | b"phrase" | b"say" | b"says" | b"saying" | b"wrote"
+            | b"shouted" | b"shouting" | b"yelled" | b"yelling" | b"screamed" | b"screaming" | b"painted" | b"typed",
+        ) => return true,
+        None => return false,
+        _ => {}
+    }
+    // `called my daughter a ...`, but not `I called you a ...`
+    let call = before.iter().position(|w| matches!(*w, b"call" | b"calls" | b"called" | b"calling"));
+    call.is_some_and(|at| {
+        at > 0 && !before[..at].iter().any(|w| matches!(*w, b"you" | b"u" | b"your" | b"ur" | b"yourself"))
+    })
+}
+
+/// Words that make a listed term harmless. `0` stands for any number.
+struct Guard {
+    terms: &'static [&'static str],
+    /// Right before the term.
+    before: &'static [&'static str],
+    /// One of the five words before the term.
+    lead: &'static [&'static str],
+    /// Right after the term.
+    after: &'static [&'static str],
+    /// Within ten words of the term.
+    near: &'static [&'static str],
+}
+
+const NO_GUARD: Guard = Guard { terms: &[], before: &[], lead: &[], after: &[], near: &[] };
+
+const GUARDS: &[Guard] = &[
+    // Animals
+    Guard {
+        terms: &["bitch", "bitches"],
+        near: &["dog", "dogs", "puppy", "puppies", "kennel", "breed", "breeder", "litter", "whelp", "spayed", "canine"],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["boobies", "tits"],
+        before: &["blue", "coal", "tufted", "marsh", "willow", "crested", "bearded", "tailed", "footed"],
+        near: &["bird", "birds", "feeder", "seabird", "seabirds", "species", "nest", "nests", "galapagos", "islands"],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["cock", "cocks"],
+        near: &[
+            "hen", "hens", "rooster", "chicken", "chickens", "crow", "crowed", "crowing", "crows", "dawn", "farm",
+            "poultry", "robin",
+        ],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["ass", "asses"],
+        near: &["donkey", "donkeys", "mule", "jesus", "jerusalem", "balaam", "colt"],
+        ..NO_GUARD
+    },
+    // Food
+    Guard {
+        terms: &["faggot", "faggots"],
+        near: &["peas", "gravy", "mash", "mashed", "butcher", "meatballs", "liver", "onion", "onions"],
+        ..NO_GUARD
+    },
+    // Names and places
+    Guard { terms: &["bastard"], after: &["of", "sword", "swords"], ..NO_GUARD },
+    Guard { terms: &["cooch"], after: &["behar"], ..NO_GUARD },
+    Guard {
+        terms: &["dick"],
+        after: &["van", "cheney", "tracy", "grayson", "clark", "durbin", "turpin", "whittington"],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["dyke", "dykes"],
+        before: &["van"],
+        near: &["sea", "river", "flood", "levee", "water", "wall", "holland"],
+        ..NO_GUARD
+    },
+    Guard { terms: &["chink"], near: &["armour", "armor", "light"], ..NO_GUARD },
+    // Ordinary words of another language, recognised by the short words around them
+    Guard {
+        terms: &["dick"],
+        near: &["ist", "bin", "bist", "sind", "nicht", "und", "ich", "sehr", "zu", "macht"],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["retard"],
+        before: &["en", "du", "le", "un", "sans", "mon", "ton", "son", "leur", "gros"],
+        near: &["est", "minutes", "heures"],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["slut"],
+        near: &["och", "ar", "att", "det", "inte", "jag", "var", "vi", "pa", "ett", "till"],
+        ..NO_GUARD
+    },
+    Guard { terms: &["kys"], near: &["et", "og", "jeg", "mig", "til", "det", "hun", "han", "en"], ..NO_GUARD },
+    // Other meanings
+    Guard { terms: &["thot"], before: &["i"], ..NO_GUARD },
+    Guard {
+        terms: &["deep throat"],
+        near: &["swab", "infection", "cough", "strep", "culture", "doctor", "clearing", "watergate", "nixon", "felt"],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["glory hole", "glory holes"],
+        near: &[
+            "glass",
+            "glassblower",
+            "glassblowers",
+            "glassblowing",
+            "furnace",
+            "molten",
+            "spillway",
+            "dam",
+            "reservoir",
+        ],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["hand job", "hand jobs"],
+        before: &["other", "second", "first", "helping", "left", "right", "free", "upper", "steady", "extra"],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["foot job", "foot jobs"],
+        before: &[
+            "0", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "twelve", "square",
+            "linear", "cubic",
+        ],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["rim job", "rim jobs"],
+        near: &["wheel", "wheels", "alloy", "tire", "tires", "tyre", "tyres", "mechanic", "bicycle", "bike"],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["doggy style"],
+        near: &["dog", "dogs", "puppy", "swim", "swam", "paddle", "paddled", "raincoat"],
+        ..NO_GUARD
+    },
+    // Warnings and reports
+    Guard {
+        terms: &["send nudes", "send me nudes", "send your nudes"],
+        lead: &["never", "not", "don", "dont", "asking", "asked", "asks", "pressured", "pressuring"],
+        near: &["sextortion"],
+        ..NO_GUARD
+    },
+    Guard {
+        terms: &["go die", "go and die", "kill yourself", "hang yourself", "end your life", "drink bleach"],
+        lead: &["never", "not", "don", "dont", "stop", "telling", "help", "helpline"],
+        after: &["for", "of", "in", "on", "out", "down"],
+        ..NO_GUARD
+    },
+];
+
+fn is_harmless(s: &Scratch, i: usize, len: usize, term: &str) -> bool {
+    let has = |list: &[&str], range: std::ops::Range<usize>| {
+        !list.is_empty()
+            && range.into_iter().any(|k| {
+                let word = s.word(k);
+                list.iter().any(|w| w.as_bytes() == word || (*w == "0" && word.iter().all(u8::is_ascii_digit)))
+            })
     };
-    if rest.len() < 4 || rest[0] != b's' || rest[3] != b't' {
-        return false;
-    }
-    let mid_ok = matches!(rest[1], b'h' | b'*') && matches!(rest[2], b'i' | b'1' | b'!' | b'*');
-    if !mid_ok || !rest[..4].contains(&b'*') {
-        return false;
-    }
-    matches!(
-        &rest[4..],
-        b"" | b"s" | b"ty" | b"head" | b"face" | b"bag" | b"hole" | b"ting" | b"ted"
-    )
+    let (end, count) = (i + len, s.tokens.len());
+    GUARDS.iter().filter(|g| g.terms.contains(&term)).any(|g| {
+        has(g.before, i.saturating_sub(1)..i)
+            || has(g.lead, i.saturating_sub(5)..i)
+            || has(g.after, end..count.min(end + 1))
+            || has(g.near, i.saturating_sub(10)..i)
+            || has(g.near, end..count.min(end + 10))
+    })
 }
 
-fn match_censored_bitch(w: &[u8]) -> bool {
-    if w.len() < 5 || w[0] != b'b' || w[3] != b'c' || w[4] != b'h' {
-        return false;
-    }
-    if !matches!(w[1], b'i' | b'1' | b'!' | b'*') || !matches!(w[2], b't' | b'*') {
-        return false;
-    }
-    if !w[..5].contains(&b'*') {
-        return false;
-    }
-    matches!(&w[5..], b"" | b"es" | b"ing" | b"ed" | b"y" | b"ass")
+/// A word without repeated letters, on the stack. Longer words are cut: no term is that long.
+struct Short {
+    buf: [u8; 48],
+    len: usize,
 }
 
-fn match_censored_cunt(w: &[u8]) -> bool {
-    if w.len() < 4 || w[0] != b'c' || w[3] != b't' {
-        return false;
+impl Short {
+    fn as_slice(&self) -> &[u8] {
+        &self.buf[..self.len]
     }
-    let stem_ok = (w[1] == b'*' && w[2] == b'n') || (w[1] == b'u' && w[2] == b'*');
-    stem_ok && matches!(&w[4..], b"" | b"s" | b"y" | b"face")
 }
 
-fn match_censored_whore(w: &[u8]) -> bool {
-    if w.len() < 5 || w[0] != b'w' || w[3] != b'r' || w[4] != b'e' {
-        return false;
-    }
-    let mid_ok = matches!(w[1], b'h' | b'*') && matches!(w[2], b'o' | b'0' | b'*');
-    mid_ok && w[..5].contains(&b'*') && matches!(&w[5..], b"" | b"s" | b"d" | b"ing")
+fn collapse(word: &[u8]) -> Short {
+    let mut buf = [0; 48];
+    let len = if word.is_ascii() {
+        collapse_repeats_into(word, &mut buf)
+    } else {
+        let n = word.len().min(48);
+        buf[..n].copy_from_slice(&word[..n]);
+        n
+    };
+    Short { buf, len }
 }
 
-fn match_censored_dick(w: &[u8]) -> bool {
-    if w.len() < 4 || w[0] != b'd' || w[3] != b'k' {
-        return false;
-    }
-    let stem_ok = (w[1] == b'*' && w[2] == b'c')
-        || (matches!(w[1], b'i' | b'1' | b'!') && w[2] == b'*');
-    stem_ok && matches!(&w[4..], b"" | b"s" | b"head" | b"wad" | b"sucker")
+fn has_double(word: &[u8]) -> bool {
+    word.is_ascii() && word.windows(2).any(|w| w[0] == w[1])
 }
 
-fn match_censored_clit(w: &[u8]) -> bool {
-    w.starts_with(b"cl*t") && matches!(&w[4..], b"" | b"s" | b"ty")
+/// The same word, perhaps with letters repeated. `fuuck` is `fuck`, but `salle` is not `saale`.
+fn is_same_word(mut typed: &[u8], mut term: &[u8]) -> bool {
+    let run = |w: &[u8]| w.iter().take_while(|b| **b == w[0]).count();
+    while let (Some(a), Some(b)) = (typed.first(), term.first()) {
+        let (long, short) = (run(typed), run(term));
+        if a != b || long < short || (long > short && !a.is_ascii()) {
+            return false;
+        }
+        (typed, term) = (&typed[long..], &term[short..]);
+    }
+    typed.is_empty() && term.is_empty()
 }
 
-fn match_censored_pussy(w: &[u8]) -> bool {
-    if w.len() < 5 || w[0] != b'p' {
-        return false;
-    }
-    let stem_ok = (w[1] == b'*' && w[2] == b's' && w[3] == b's')
-        || (w[1] == b'u' && w[2] == b'*' && w[3] == b's')
-        || (w[1] == b'*' && w[2] == b'*' && w[3] == b's');
-    stem_ok && matches!(&w[4..], b"y" | b"ies")
+/// Spaces, or one joining mark. A comma or a full stop with a space starts a new thought.
+pub(crate) fn is_phrase_gap(gap: &[u8]) -> bool {
+    matches!(gap, [b'-' | b'_' | b'.' | b'/' | b'\'']) || (!gap.is_empty() && gap.iter().all(u8::is_ascii_whitespace))
 }
 
-fn match_censored_tits_boobs(w: &[u8]) -> bool {
-    if w == b"t*ts" || w == b"t*tty" || w == b"t*tties" {
-        return true;
-    }
-    if w.len() >= 5 && w[0] == b'b' && matches!(w[1], b'o' | b'0' | b'*') && matches!(w[2], b'o' | b'0' | b'*') && w[3] == b'b' && w[1..3].contains(&b'*') {
-        return matches!(&w[4..], b"s" | b"ie" | b"ies");
-    }
-    false
+fn trim(word: &[u8], drop: impl Fn(&u8) -> bool) -> &[u8] {
+    let start = word.iter().position(|b| !drop(b)).unwrap_or(word.len());
+    let end = word.iter().rposition(|b| !drop(b)).map_or(start, |e| e + 1);
+    &word[start..end]
 }
 
-#[inline(always)]
-pub(crate) fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > haystack.len() {
+fn all_lookalikes(word: &[u8]) -> Option<Vec<u8>> {
+    let word = std::str::from_utf8(word).ok()?;
+    let latin: Option<Vec<u8>> =
+        word.chars().map(|c| if c.is_ascii_lowercase() { Some(c as u8) } else { confusable_to_latin(c) }).collect();
+    latin.filter(|l| l.len() >= 4)
+}
+
+/// Chinese, Japanese and Thai have no spaces between words, and Korean adds endings to them, so
+/// a term in these scripts also counts inside a longer word. One character alone is too short.
+fn is_part(term: &str) -> bool {
+    let joins =
+        |c| matches!(c as u32, 0x0E00..=0x0E7F | 0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7A3);
+    term.chars().count() >= 2 && term.chars().all(joins)
+}
+
+/// In a mask pattern `*` hides one or more letters and `?` hides exactly one.
+fn read_mask(word: &str) -> Option<Vec<char>> {
+    let is_symbol = |c: char| matches!(c, '*' | '#' | '%' | '&' | '^' | '@' | '$' | '!' | '+' | '-' | '_' | '.' | '~');
+    // A digit can hide any vowel: `f4ck`.
+    let hides = |c: char| is_symbol(c) || matches!(c, '0' | '1' | '3' | '4');
+    if word.len() > 32 || !word.starts_with(char::is_alphabetic) || !word.contains(hides) {
         return None;
     }
-    let first = needle[0];
-    let limit = haystack.len() - needle.len();
-    let mut i = 0;
-    while i <= limit {
-        if haystack[i] == first && &haystack[i..i + needle.len()] == needle {
-            return Some(i);
-        }
-        i += 1;
+    let chars: Vec<char> = word.chars().collect();
+    let mut out = Vec::with_capacity(chars.len());
+    for (i, &c) in chars.iter().enumerate() {
+        let in_run = |k: Option<&char>| k.is_some_and(|k| is_symbol(*k));
+        out.push(match c {
+            '*' => '*',
+            c if is_symbol(c) && (in_run(chars.get(i + 1)) || in_run(chars.get(i.wrapping_sub(1)))) => '*',
+            c if is_symbol(c) => '?',
+            c => c,
+        });
     }
-    None
+    Some(out)
+}
+
+fn mask_hides(pattern: &[char], word: &[char]) -> bool {
+    let shown = pattern.iter().filter(|c| c.is_alphabetic()).count();
+    if shown >= 2 {
+        return fits(pattern, word);
+    }
+    // Only the first letter shows. The stars must count the rest, and few words are that well known.
+    let known = ["fuck", "shit", "ass", "bitch", "cunt", "nigga", "nigger"];
+    pattern.len() == word.len()
+        && pattern[1..].iter().all(|c| *c == '*')
+        && known.iter().any(|k| k.chars().eq(word.iter().copied()))
+}
+
+fn fits(pattern: &[char], word: &[char]) -> bool {
+    match pattern.split_first() {
+        None => word.is_empty(),
+        Some(('*', _)) => {
+            let run = pattern.iter().take_while(|c| **c == '*').count();
+            // People lose count in a long run of stars, but one star is one letter.
+            let (min, max) = if run == 1 { (1, 1) } else { (run - 1, run + 1) };
+            (min..=max.min(word.len())).any(|n| fits(&pattern[run..], &word[n..]))
+        }
+        Some((c, rest)) => word.split_first().is_some_and(|(w, tail)| {
+            let same = match c {
+                '?' => true,
+                '0' | '1' | '3' | '4' => matches!(w, 'a' | 'e' | 'i' | 'o' | 'u') || (*c == '1' && *w == 'l'),
+                '5' => *w == 's',
+                '7' => *w == 't',
+                c => c == w,
+            };
+            same && fits(rest, tail)
+        }),
+    }
 }

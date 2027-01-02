@@ -2,11 +2,12 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::hint::black_box;
+use std::io::{self, BufWriter, Read, Write};
 use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
-use lofaniti::Moderator;
+use lofaniti::{Config, Moderator};
 
 fn json_escape_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -138,7 +139,10 @@ fn cmd_bench(m: Arc<Moderator>) {
     let total_blocked: usize = handles.into_iter().map(|h| h.join().unwrap()).sum();
     let dt = t0.elapsed().as_secs_f64();
     let total_msgs = threads * per_thread;
-    println!("\n--- Multi-Threaded Chat Infrastructure Throughput ({} threads, 90% clean / 10% profane mix) ---", threads);
+    println!(
+        "\n--- Multi-Threaded Chat Infrastructure Throughput ({} threads, 90% clean / 10% profane mix) ---",
+        threads
+    );
     println!(
         "  Processed {} messages in {:.3}s -> {:.0} req/s ({:.2} us/msg wall-clock, blocked={})",
         total_msgs,
@@ -187,10 +191,7 @@ fn cmd_eval(m: &Moderator, tsv_path: &str) {
         parts.push(format!("{}:{:.1}%", lang, 100.0 * bacc));
     }
     let macro_bacc = baccs.iter().sum::<f64>() / baccs.len().max(1) as f64;
-    println!(
-        "=== Rust Native 20-Lang Verification ({} msgs) ===",
-        rows.len()
-    );
+    println!("=== Rust Native 20-Lang Verification ({} msgs) ===", rows.len());
     println!(
         "  20-Lang Macro BalAcc: {:.2}% | Total time: {:.2} ms | Avg: {:.3} us/msg ({:.0} req/s on 1 core!)",
         100.0 * macro_bacc,
@@ -201,22 +202,73 @@ fn cmd_eval(m: &Moderator, tsv_path: &str) {
     println!("  Per-lang: {}", parts.join(" "));
 }
 
-fn main() {
+/// Messages on stdin, with a NUL byte between them.
+fn read_messages() -> io::Result<Vec<String>> {
+    let mut raw = Vec::new();
+    io::stdin().read_to_end(&mut raw)?;
+    Ok(raw.split(|b| *b == 0).map(|m| String::from_utf8_lossy(m).into_owned()).collect())
+}
+
+/// One line for each message: action, tier, score, matched term, nanoseconds.
+fn cmd_score(m: &Moderator) -> io::Result<()> {
+    let mut out = BufWriter::new(io::stdout().lock());
+    for text in read_messages()? {
+        let v = m.check(&text);
+        let matched = v.matched.unwrap_or_default().replace(['\t', '\n', '\r'], " ");
+        writeln!(out, "{}\t{}\t{:.6}\t{}\t{}", v.action.as_str(), v.tier.as_str(), v.score, matched, v.latency_ns)?;
+    }
+    out.flush()
+}
+
+/// For training. For each message: a little-endian u32 count, then the top 32 bits of each feature hash.
+fn cmd_features(m: &Moderator) -> io::Result<()> {
+    let mut out = BufWriter::new(io::stdout().lock());
+    let mut hashes = Vec::new();
+    for text in read_messages()? {
+        hashes.clear();
+        m.features(&text, &mut hashes);
+        out.write_all(&(hashes.len() as u32).to_le_bytes())?;
+        for h in &hashes {
+            out.write_all(&((h >> 32) as u32).to_le_bytes())?;
+        }
+    }
+    out.flush()
+}
+
+/// For the term audit. Normalized messages, with a NUL byte between them.
+fn cmd_normalize() -> io::Result<()> {
+    let texts: Vec<String> = read_messages()?.iter().map(|t| lofaniti::normalize(t)).collect();
+    io::stdout().write_all(texts.join("\0").as_bytes())
+}
+
+fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
-    let m = Arc::new(Moderator::embedded().expect("failed to load embedded lofaniti weights"));
+    // Training tries out new weights without a rebuild.
+    let moderator = match env::var_os("LOFANITI_WEIGHTS") {
+        Some(dir) => Moderator::from_dir(dir, Config::default()),
+        None => Moderator::embedded(),
+    };
+    let m = Arc::new(moderator.map_err(io::Error::other)?);
 
     match args.get(1).map(String::as_str) {
         Some("check") => {
             let text = args[2..].join(" ");
             cmd_check(&m, &text);
         }
+        Some("score") => return cmd_score(&m),
+        Some("features") => return cmd_features(&m),
+        Some("normalize") => return cmd_normalize(),
         Some("bench") => cmd_bench(m),
         Some("eval") => {
             let path = args.get(2).expect("usage: lofaniti eval <test_20lang.tsv>");
             cmd_eval(&m, path);
         }
         _ => {
-            eprintln!("Usage:\n  lofaniti check <text>\n  lofaniti bench\n  lofaniti eval <test_20lang.tsv>");
+            eprintln!(
+                "Usage:\n  lofaniti check <text>\n  lofaniti bench\n  lofaniti eval <test_20lang.tsv>\n\n\
+                 NUL-separated messages on stdin:\n  lofaniti score\n  lofaniti features\n  lofaniti normalize"
+            );
         }
     }
+    Ok(())
 }
