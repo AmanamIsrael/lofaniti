@@ -20,7 +20,7 @@ mod api;
 
 use std::env;
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,7 +30,6 @@ use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
 use lofaniti::{Config, Moderator, PolicyPreset};
 use tokio::net::TcpListener;
-use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::Semaphore;
 
 const MAX_CONNECTIONS: usize = 4096;
@@ -61,8 +60,7 @@ async fn serve(addr: &str) -> Result<(), String> {
     let router = api::router(Moderator::embedded_with_config(config)?, preset, api_key);
 
     let listener = TcpListener::bind(addr).await.map_err(|e| format!("cannot listen on {addr}: {e}"))?;
-    let mut terminate = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
-    let mut interrupt = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
+    let mut stop = StopSignal::register()?;
     let version = env!("CARGO_PKG_VERSION");
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     println!(
@@ -80,8 +78,7 @@ async fn serve(addr: &str) -> Result<(), String> {
                 let slot = slots.clone().acquire_owned().await.expect("the semaphore is never closed");
                 (slot, listener.accept().await)
             } => accepted,
-            _ = terminate.recv() => break,
-            _ = interrupt.recv() => break,
+            _ = stop.wait() => break,
         };
         let (slot, stream) = match accepted {
             (slot, Ok((stream, _))) => (slot, stream),
@@ -124,10 +121,54 @@ fn read_config(var: impl Fn(&str) -> Option<String>) -> Result<(Config, &'static
     Ok((config, name))
 }
 
+struct StopSignal {
+    #[cfg(unix)]
+    terminate: tokio::signal::unix::Signal,
+    #[cfg(unix)]
+    interrupt: tokio::signal::unix::Signal,
+}
+
+impl StopSignal {
+    fn register() -> Result<Self, String> {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            Ok(Self {
+                terminate: signal(SignalKind::terminate()).map_err(|e| e.to_string())?,
+                interrupt: signal(SignalKind::interrupt()).map_err(|e| e.to_string())?,
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(Self {})
+        }
+    }
+
+    async fn wait(&mut self) {
+        #[cfg(unix)]
+        {
+            tokio::select! {
+                _ = self.terminate.recv() => {}
+                _ = self.interrupt.recv() => {}
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+    }
+}
+
 fn is_healthy(addr: &str) -> std::io::Result<bool> {
     let addr = addr.replace("0.0.0.0:", "127.0.0.1:").replace("[::]:", "[::1]:");
-    let mut stream = TcpStream::connect(addr)?;
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    let sock = addr
+        .to_socket_addrs()?
+        .next()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no socket address"))?;
+    let timeout = Duration::from_secs(2);
+    let mut stream = TcpStream::connect_timeout(&sock, timeout)?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
     stream.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
     let mut answer = String::new();
     stream.read_to_string(&mut answer)?;

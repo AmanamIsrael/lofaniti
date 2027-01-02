@@ -261,8 +261,16 @@ impl Tier0Engine {
             if token.exempt {
                 continue;
             }
+            let mut guarded_len = 0;
             let phrase = self.phrases.at(s, i).find(|((text, _), len)| {
-                !s.tokens[i..i + len].iter().any(|t| t.exempt) && !is_harmless(s, i, *len, text)
+                if s.tokens[i..i + len].iter().any(|t| t.exempt) {
+                    return false;
+                }
+                if is_harmless(s, i, *len, text) {
+                    guarded_len = guarded_len.max(*len);
+                    return false;
+                }
+                true
             });
             if let Some(((text, class), len)) = phrase {
                 if *class != Class::Allow {
@@ -270,6 +278,10 @@ impl Tier0Engine {
                     found.add(Tier::Tier0Phrase, *class, text.as_bytes(), quoted)?;
                 }
                 s.tokens[i..i + len].iter_mut().for_each(|t| t.exempt = true);
+                continue;
+            }
+            if guarded_len > 0 {
+                s.tokens[i..i + guarded_len].iter_mut().for_each(|t| t.exempt = true);
                 continue;
             }
             let word = s.word(i);
@@ -529,11 +541,111 @@ fn is_quoted_folded(prefix: &str) -> bool {
 
 fn is_quoted_words(before: &[&[u8]]) -> bool {
     match before.first().copied() {
+        Some(b"word" | b"words" | b"term" | b"slur" | b"insult" | b"phrase") => {
+            // Require framing (`the word ...`, `using a slur ...`), not bare `word nigger`.
+            return before.get(1).copied().is_some_and(|w| {
+                matches!(
+                    w,
+                    b"the"
+                        | b"this"
+                        | b"that"
+                        | b"these"
+                        | b"those"
+                        | b"a"
+                        | b"an"
+                        | b"what"
+                        | b"using"
+                        | b"use"
+                        | b"used"
+                        | b"say"
+                        | b"says"
+                        | b"said"
+                        | b"with"
+                        | b"of"
+                        | b"for"
+                        | b"bad"
+                        | b"swear"
+                        | b"curse"
+                        | b"racial"
+                        | b"cuss"
+                        | b"dirty"
+                        | b"offensive"
+                        | b"vulgar"
+                        | b"mean"
+                        | b"means"
+                        | b"meaning"
+                        | b"define"
+                        | b"banned"
+                        | b"blocked"
+                        | b"censored"
+                        | b"english"
+                        | b"pidgin"
+                        | b"slang"
+                        | b"one"
+                        | b"any"
+                        | b"same"
+                        | b"exact"
+                        | b"actual"
+                        | b"specific"
+                        | b"old"
+                        | b"new"
+                        | b"his"
+                        | b"her"
+                        | b"their"
+                        | b"my"
+                )
+            });
+        }
         Some(
-            b"word" | b"words" | b"term" | b"slur" | b"insult" | b"phrase" | b"say" | b"says" | b"said" | b"saying"
-            | b"wrote" | b"shouted" | b"shouting" | b"yelled" | b"yelling" | b"screamed" | b"screaming" | b"painted"
-            | b"typed",
-        ) => return true,
+            b"say" | b"says" | b"said" | b"saying" | b"wrote" | b"shouted" | b"shouting" | b"yelled" | b"yelling"
+            | b"screamed" | b"screaming" | b"painted" | b"typed",
+        ) => {
+            // Require a reporting subject or negation (`he said ...`, `don't say ...`), not bare
+            // `say ...` or first-person `I say ...` / `I just typed ...`.
+            let lead = &before[1..];
+            if lead.is_empty() {
+                return false;
+            }
+            let subject = lead.iter().copied().find(|w| {
+                !matches!(
+                    *w,
+                    b"just"
+                        | b"really"
+                        | b"also"
+                        | b"even"
+                        | b"still"
+                        | b"only"
+                        | b"now"
+                        | b"here"
+                        | b"am"
+                        | b"m"
+                        | b"ve"
+                        | b"d"
+                        | b"ll"
+                        | b"will"
+                        | b"would"
+                        | b"can"
+                        | b"could"
+                        | b"should"
+                        | b"going"
+                        | b"gonna"
+                        | b"want"
+                        | b"wanna"
+                        | b"to"
+                        | b"have"
+                        | b"had"
+                        | b"was"
+                        | b"were"
+                        | b"been"
+                        | b"keep"
+                        | b"kept"
+                        | b"actually"
+                )
+            });
+            return subject.is_some_and(|w| {
+                !matches!(w, b"i" | b"im" | b"ive" | b"id" | b"ill" | b"me" | b"myself" | b"we" | b"weve" | b"let")
+            });
+        }
         None => return false,
         _ => {}
     }

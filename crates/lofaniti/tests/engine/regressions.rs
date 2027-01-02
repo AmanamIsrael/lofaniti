@@ -615,16 +615,48 @@ fn test_quoted_and_benign_misspellings() {
     for quoted in [
         "He said fuck during the broadcast",
         "He called me a b*tch at work",
+        "He walked up to me and said bitch",
+        "I heard him say fuck during the call",
         "Someone wrote f*** on the wall",
         "Someone wrote f u c k on the board",
+        "What does the word nigger mean in history?",
+        "I didn't say fuck in the meeting",
+        "Never say shit on live radio",
     ] {
         let v = m.check(quoted);
         assert_ne!(v.action, lofaniti::Action::Block, "expected quoted not to block {:?}: {:?}", quoted, v);
+    }
+    // Guarded phrases must exempt their tokens so Tier 1 does not override the guard
+    for guarded in [
+        "Stop telling people to kill yourself",
+        "Please don't kill yourself, call a helpline",
+        "Never kill yourself, get help",
+        "We teach teenagers never to send nudes to strangers online.",
+        "The doctor performed a deep throat swab for the strep test.",
+    ] {
+        let v = m.check(guarded);
+        assert_eq!(v.action, lofaniti::Action::Allow, "expected guarded phrase ALLOW {:?}: {:?}", guarded, v);
+    }
+    // Bare or first-person reporting words must not bypass Tier 0 blocks
+    for bypass in [
+        "say kill yourself",
+        "just say kill yourself",
+        "I say nigger",
+        "I said fuck you",
+        "I just typed kill yourself",
+        "word nigger",
+        "typed kill yourself",
+        "wrote fuck you",
+    ] {
+        let v = m.check(bypass);
+        assert!(v.is_profane, "expected quote-bypass attempt BLOCK {:?}: {:?}", bypass, v);
     }
     // Direct insults and HTML/hashtag evasions still block
     assert!(m.check("I called you a b*tch").is_profane);
     assert!(m.check("you are a f***ing idiot").is_profane);
     assert!(m.check("f&#117;ck you").is_profane);
+    assert!(m.check("f&#x00000075;ck you").is_profane);
+    assert!(m.check("f&#00000117;ck you").is_profane);
     assert!(m.check("#KillAllMuslims").is_profane);
 }
 

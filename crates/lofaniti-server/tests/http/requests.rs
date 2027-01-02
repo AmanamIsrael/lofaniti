@@ -44,11 +44,28 @@ fn abuse_is_found_in_every_encoding() {
     for (kind, body) in [
         ("text/plain", "fuck you"),
         ("text/plain; charset=utf-8", "{fuck you"),
+        ("text/plain", r#"{"text": "hello", "other": "fuck you"}"#),
         ("application/x-www-form-urlencoded", "fuck you"),
     ] {
         let (status, answer) = server.send("POST", "/v1/check", &format!("Content-Type: {kind}\r\n"), body.as_bytes());
         assert!(status == 200 && answer.contains(r#""action":"block""#), "{kind}: {answer}");
     }
+}
+
+#[test]
+fn wrong_methods_return_json_errors_and_metrics_expose_latency_sum() {
+    let server = Server::start(&[]);
+    let (status, body) = server.send("GET", "/v1/check", "", b"");
+    assert_eq!(status, 405, "{body}");
+    let err: serde_json::Value = serde_json::from_str(&body).expect("405 must return JSON");
+    assert!(err["error"].is_string(), "{err}");
+
+    let _ = server.post("/v1/check", r#"{"text": "hello"}"#);
+    let (status, metrics) = server.send("GET", "/metrics", "", b"");
+    assert_eq!(status, 200);
+    assert!(metrics.contains("# HELP lofaniti_requests_total"), "{metrics}");
+    assert!(metrics.contains("lofaniti_latency_ns_sum "), "{metrics}");
+    assert!(metrics.contains("lofaniti_avg_latency_ns "), "{metrics}");
 }
 
 #[test]

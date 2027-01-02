@@ -84,6 +84,16 @@ fn a_reported_insult_is_flagged() {
 }
 
 #[test]
+fn invalid_thresholds_are_rejected() {
+    for (flag, block) in [(-0.1, 0.5), (0.5, 1.1), (0.8, 0.4), (f32::NAN, 0.5), (0.5, f32::NAN), (0.5, f32::INFINITY)] {
+        let config = Config { flag_threshold: flag, block_threshold: block, ..Config::default() };
+        assert!(Moderator::embedded_with_config(config).is_err(), "({flag}, {block})");
+    }
+    let equal = Config { flag_threshold: 0.5, block_threshold: 0.5, ..Config::default() };
+    assert!(Moderator::embedded_with_config(equal).is_ok());
+}
+
+#[test]
 fn stricter_presets_never_allow_more() {
     let engines = [PolicyPreset::Permissive, PolicyPreset::Balanced, PolicyPreset::Strict]
         .map(|p| Moderator::embedded_with_config(Config::from_preset(p)).unwrap());
