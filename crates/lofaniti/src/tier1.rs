@@ -1,4 +1,4 @@
-//! Tier 1: a linear model over hashed byte n-grams and words, plus a small language router.
+//! Tier 1: a linear model over char-aligned within-word n-grams and words, plus a small language router.
 //!
 //! Training reads its features from `for_each_feature` through `lofaniti features`, so there is
 //! no second implementation that can drift.
