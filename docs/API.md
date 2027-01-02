@@ -72,7 +72,7 @@ curl -s http://localhost:8088/v1/check \
 }
 ```
 
-The server also accepts the message as a `text/plain` body.
+The server also accepts the message as a `text/plain` body. Explicit `text/plain` requests always moderate the full raw body, even when it starts with `{`.
 
 ## `POST /v1/batch`
 
@@ -120,7 +120,7 @@ Send the key as `Authorization: Bearer <key>` or `X-API-Key: <key>`.
 ## Other paths
 
 - `GET /health`: status, version, preset and the size of the weights.
-- `GET /metrics`: Prometheus counters `lofaniti_requests_total`, `lofaniti_blocked_total` and `lofaniti_flagged_total`, and the gauge `lofaniti_avg_latency_ns`.
+- `GET /metrics`: Prometheus counters `lofaniti_requests_total`, `lofaniti_blocked_total`, `lofaniti_flagged_total` and `lofaniti_latency_ns_sum`, and the gauge `lofaniti_avg_latency_ns`.
 - `GET /openapi.json`: OpenAPI 3.1.
 
 These paths do not need the API key.

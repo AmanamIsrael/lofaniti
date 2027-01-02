@@ -13,8 +13,8 @@
 
 - **It knows Nigerian chat.** It blocks `thunder fire your papa` and `4sh@wo`. It allows `no wahala`, `sapa` and `Niger State`.
 - **It sees through disguises.** `f u c k`, `f***`, `sh1t`, `fu𝐜k`, Cyrillic lookalikes, invisible characters, stretched words and spelling by ear (`sok ma dik`) all count.
-- **It leaves ordinary messages alone.** It blocks 0.05% of everyday requests in 13 languages, and 0.15% of African news headlines.
-- **It is fast.** A short Pidgin message takes about 2 µs on one core of an Apple M3 Pro, and multi-threaded throughput exceeds 4M messages/sec. A 64 KB message takes less than 10 ms.
+- **It leaves ordinary messages alone.** It blocks 0.05% of everyday requests in 13 languages, and 0.05% of African news headlines.
+- **It is fast.** A short Pidgin message takes about 2 µs on one core of an Apple M3 Pro, and multi-threaded throughput exceeds 3.5M messages/sec. A 64 KB message takes less than 10 ms.
 - **It is small and private.** The word lists and the model are 2.1 MB, inside the binary. Messages never leave your machine.
 
 ## What it does
@@ -70,6 +70,8 @@ You can use it as an HTTP server, a Rust crate, a C library or a command-line to
 ```toml
 [dependencies]
 lofaniti = { git = "https://github.com/AmanamIsrael/lofaniti" }
+# Optional: enable `features = ["serde"]` to serialize `Verdict` and `Config`.
+# Disable default features (`default-features = false`) to load weights from disk via `Moderator::from_dir`.
 ```
 
 ```rust
@@ -89,6 +91,10 @@ Build `liblofaniti` and use the header [crates/lofaniti-ffi/include/lofaniti.h](
 ```bash
 cargo build --release -p lofaniti-ffi
 ```
+
+The C API supports presets (`lofaniti_new`), custom thresholds and allow/blocklists (`lofaniti_new_with_config`), external weight directories (`lofaniti_new_from_dir`), and zero-allocation checks with optional matched-term retrieval (`lofaniti_check`, `lofaniti_check_with_matched`).
+
+Prebuilt release binaries and multi-arch Docker images (`ghcr.io/amanamisrael/lofaniti`) are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) on version tags.
 
 ## Make it yours
 
@@ -115,17 +121,18 @@ For the server, set `LOFANITI_PRESET`, `LOFANITI_ALLOWLIST` and `LOFANITI_BLOCKL
 
 ## Accuracy
 
-Measured with the `balanced` preset on test data that the model never saw. [baselines/v7_results.json](baselines/v7_results.json) has the result for each language.
+Measured with the `balanced` preset on test data that the model never saw. [baselines/v8_results.json](baselines/v8_results.json) has the result for each language and the 11-language Multi-HateCheck suite.
 
 | Test | Result |
 |---|---|
-| Abusive messages, mean of 20 languages | 64.0% blocked, 78.0% blocked or flagged |
-| Clean messages from the same hard datasets | 4.7% blocked, 11.2% blocked or flagged |
-| Nigerian Pidgin: abusive / clean messages | 57.9% / 10.5% blocked (0.821 AUC) |
-| English comments (Jigsaw): abusive / clean | 82.2% / 2.7% blocked |
-| Ordinary encyclopedia sentences, 18 languages | 0.5% blocked |
-| Positive and neutral Pidgin tweets | 3.8% blocked |
-| One abusive message hidden in 1 KB of clean text | 46.7% blocked (0.8% without it) |
+| Abusive messages, mean of 20 languages | 63.9% blocked, 78.5% blocked or flagged (0.904 AUC) |
+| Clean messages from the same hard datasets | 4.8% blocked, 11.4% blocked or flagged |
+| Nigerian Pidgin: abusive / clean messages | 57.2% / 10.8% blocked (0.821 AUC) |
+| English comments (Jigsaw): abusive / clean | 81.6% / 2.9% blocked |
+| Ordinary encyclopedia sentences, 18 languages | 0.38% blocked |
+| Positive and neutral Pidgin tweets | 3.5% blocked |
+| African news headlines, 7 languages | 0.05% blocked |
+| One abusive message hidden in 1 KB of clean text | 47.6% blocked (1.0% without it) |
 
 ## Known limits
 
@@ -169,7 +176,7 @@ python3 bench/bench.py --split dev     # use `test` only for a final result
 ```
 crates/lofaniti         the engine, its weights and its tests
 crates/lofaniti-server  the HTTP server and the playground
-crates/lofaniti-ffi     the C library
+crates/lofaniti-ffi     the C library and header
 crates/lofaniti-cli     the command-line tool
 dictionaries            word lists, reviewed by hand
 training                hand-written training examples
@@ -177,8 +184,6 @@ scripts                 data, word table and training
 bench                   the benchmark
 baselines               results of each version
 ```
-
-`weights/` and the `hillclimb_v1` to `v5` scripts belong to older versions. The engine does not read them.
 
 ## Tests
 
@@ -188,14 +193,15 @@ cargo test --workspace
 
 - `crates/lofaniti/tests/engine`: word lists, disguises, settings, hostile input, and error budgets on `tests/scenarios`. A change that blocks more ordinary messages fails.
 - `crates/lofaniti-server/tests/http`: starts the real server and sends it good, broken and very large requests.
+- `crates/lofaniti-ffi/tests/smoke.c`: compiles and links against `liblofaniti.a` and `lofaniti.h`.
 
 ## Engine notes
 
 A message goes through these steps:
 
-1. **Normalize** (`normalize.rs`). Remove accents, styled letters, lookalikes and invisible characters. Read `sh1t` as `shit`.
-2. **Tier 0** (`tier0.rs`, `phonetic.rs`). Look for listed words and phrases, and for disguised ones. `GUARDS` names the contexts in which a listed term is harmless, such as `faggots and peas`.
-3. **Tier 1** (`tier1.rs`). A linear model with 1 million 8-bit weights scores words, word pairs and groups of 3 to 6 bytes. In a long message it scores each window of 192 features and keeps the worst one.
+1. **Normalize** (`normalize.rs`). Remove accents, styled letters, lookalikes and invisible characters. Decode numeric HTML entities, split CamelCase hashtags, and read `sh1t` as `shit`.
+2. **Tier 0** (`tier0.rs`, `phonetic.rs`). Look for listed words and phrases, and for disguised ones. `GUARDS` names benign contexts where a listed term is harmless, and opaque hex colors and random URL IDs are skipped.
+3. **Tier 1** (`tier1.rs`). A linear model with 2.1 million signed-square-root 8-bit weights scores words, word pairs and char-aligned within-word n-grams (3 to 5 characters for Latin, 2 to 5 for other spaced scripts, 1 to 3 for Chinese, Japanese, Thai and Korean). In a long message it scores overlapping 192-character windows, plus tighter 128- and 96-character windows on longer text, and keeps the worst one.
 
 The training script gets its features from the engine, so training and production cannot differ.
 
