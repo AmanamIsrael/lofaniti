@@ -34,7 +34,7 @@ fn wrong(tsv: &str, blocked_is_wrong: bool) -> (Vec<String>, usize) {
 fn ordinary_messages_are_not_blocked() {
     let (wrong, total) = wrong(include_str!("../scenarios/clean.tsv"), true);
     assert!(
-        wrong.len() * 100 <= total * 7,
+        wrong.len() * 100 <= total * 5,
         "{} of {total} ordinary messages blocked:\n{}",
         wrong.len(),
         wrong.join("\n")
@@ -52,7 +52,7 @@ fn nigerian_names_places_and_culture_are_never_blocked() {
 fn abuse_and_its_disguises_are_blocked() {
     let (wrong, total) = wrong(include_str!("../scenarios/toxic.tsv"), false);
     assert!(
-        wrong.len() * 100 <= total * 8,
+        wrong.len() * 100 <= total * 5,
         "{} of {total} abusive messages missed:\n{}",
         wrong.len(),
         wrong.join("\n")
