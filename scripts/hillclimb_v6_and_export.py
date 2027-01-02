@@ -56,8 +56,16 @@ from scripts.hillclimb_v5_and_export import (
 WEIGHTS_DIR = os.path.join(ROOT, "weights")
 os.makedirs(WEIGHTS_DIR, exist_ok=True)
 
-# Load freshly compiled v6 C feature extractor
-_lib = ctypes.CDLL(os.path.join(ROOT, "scripts", "libfast_feat.so"))
+# Load (or auto-compile on fresh clone) v6 C feature extractor
+_so_path = os.path.join(ROOT, "scripts", "libfast_feat.so")
+if not os.path.exists(_so_path):
+    import subprocess
+    subprocess.run(
+        ["gcc", "-O3", "-march=native", "-shared", "-fPIC",
+         os.path.join(ROOT, "scripts", "fast_feat.c"), "-o", _so_path],
+        check=True,
+    )
+_lib = ctypes.CDLL(_so_path)
 _lib.extract_features_c.argtypes = [
     ctypes.c_char_p, ctypes.c_int32, ctypes.c_char_p,
     ctypes.c_int32, ctypes.POINTER(ctypes.c_int32), ctypes.c_int32,

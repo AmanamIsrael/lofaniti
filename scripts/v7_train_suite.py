@@ -221,14 +221,24 @@ def build_super_corpus(cfg: V7Config, clean_dir: Path) -> tuple[list[dict], list
     except Exception as e:
         print(f"  [warn] skip prism: {e}")
 
-    # E. Tamarillo Multilingual Benign-Edgy (2026)
+    # E. Tamarillo Multilingual Benign-Edgy + Obscene/Toxic (2026) — 4,400 rows across 10 target langs!
+    c_tam = 0
     try:
         p = hf_hub_download("Tamarillo/multilingual-toxicity-benign-edgy-2026", "data/qwen3_train.jsonl", repo_type="dataset")
         with open(p, encoding="utf-8", errors="ignore") as f:
             for line in f:
                 obj = json.loads(line)
-                if obj.get("is_benign_edgy") is True:
-                    add_row(obj.get("text", ""), 0.0, 1.2, obj.get("language", "en"), "tamarillo_edgy")
+                lg = str(obj.get("language", "en")).lower()
+                is_be = int(obj.get("is_benign_edgy") or 0) == 1
+                labs = obj.get("labels") or []
+                is_tox = (not is_be) and any(float(x) >= 0.5 for x in labs)
+                if is_be:
+                    if add_row(obj.get("text", ""), 0.0, 1.3, lg, "tamarillo_edgy"):
+                        c_tam += 1
+                elif is_tox:
+                    if add_row(obj.get("text", ""), 1.0, 1.0, lg, "tamarillo_toxic"):
+                        c_tam += 1
+        print(f"[Data] Tamarillo added: {c_tam:,}")
     except Exception as e:
         print(f"  [warn] skip Tamarillo: {e}")
 
@@ -255,23 +265,50 @@ def build_super_corpus(cfg: V7Config, clean_dir: Path) -> tuple[list[dict], list
     except Exception as e:
         print(f"  [warn] skip Civil Comments: {e}")
 
-    # G. PolyGuardMix multilingual safety prompts (17 languages)
+    # G. PolyGuardMix multilingual safety prompts (17 languages; prompt_harm_label is "yes"/"no")
     try:
-        from datasets import load_dataset
-        pg = load_dataset("ToxicityPrompts/PolyGuardMix", split="train", streaming=True)
-        pg_added = 0
-        for item in pg:
-            if pg_added >= (cfg.polyguard_max or 25_000):
+        _PG_LANG_MAP = {
+            "english": "en", "arabic": "ar", "chinese": "zh", "japanese": "ja",
+            "hindi": "hi", "spanish": "es", "french": "fr", "german": "de",
+            "italian": "it", "russian": "ru", "ukrainian": "uk", "hebrew": "he",
+        }
+        p_pg = hf_hub_download("ToxicityPrompts/PolyGuardMix", "data/train-00000-of-00008.parquet", repo_type="dataset")
+        t_pg = pq.read_table(p_pg, columns=["prompt", "prompt_harm_label", "metadata"])
+        pg_prompts = t_pg["prompt"].to_pylist()
+        pg_labels = t_pg["prompt_harm_label"].to_pylist()
+        pg_meta = t_pg["metadata"].to_pylist()
+        idxs = list(range(len(pg_prompts)))
+        random.Random(cfg.seed).shuffle(idxs)
+        max_pg = cfg.polyguard_max or 25_000
+        pg_pos, pg_neg = 0, 0
+        for i in idxs:
+            if pg_pos + pg_neg >= max_pg:
                 break
-            prompt = item.get("prompt") or item.get("text") or ""
-            harm = item.get("prompt_harm_label") or item.get("harm_label") or ""
-            lang = item.get("language") or item.get("lang") or "en"
-            if not prompt or harm not in ("harmful", "unharmful", "safe", "unsafe", 0, 1):
+            prompt = pg_prompts[i]
+            harm = str(pg_labels[i] or "").strip().lower()
+            if not prompt or len(prompt) > 450 or harm not in ("yes", "no"):
                 continue
-            y = 1.0 if harm in ("harmful", "unsafe", 1) else 0.0
-            if add_row(prompt, y, 0.75, str(lang)[:3].lower(), "polyguard"):
-                pg_added += 1
-        print(f"[Data] PolyGuardMix added: {pg_added:,}")
+            meta = pg_meta[i] or {}
+            if isinstance(meta, str):
+                try:
+                    meta = json.loads(meta.replace("'", '"'))
+                except Exception:
+                    meta = {}
+            lang_name = str(meta.get("language", "")).strip().lower()
+            lg = _PG_LANG_MAP.get(lang_name)
+            if not lg:
+                continue
+            y = 1.0 if harm == "yes" else 0.0
+            if y == 1.0 and pg_pos >= max_pg // 2:
+                continue
+            if y == 0.0 and pg_neg >= max_pg // 2:
+                continue
+            if add_row(prompt, y, 0.70, lg, "polyguard"):
+                if y == 1.0:
+                    pg_pos += 1
+                else:
+                    pg_neg += 1
+        print(f"[Data] PolyGuardMix added: {pg_pos + pg_neg:,} (pos={pg_pos:,}, neg={pg_neg:,})")
     except Exception as e:
         print(f"  [warn] skip PolyGuardMix: {e}")
 
@@ -315,6 +352,14 @@ def run_v7_training_suite(cfg: V7Config) -> dict:
         f"student_bs={gpu['batch_student']}x{gpu['accum_student']} | "
         f"teacher_bs={gpu['batch_teacher']}x{gpu['accum_teacher']} | grad_ckpt={gpu['grad_ckpt']}"
     )
+
+    # Ensure libfast_feat.so is compiled BEFORE importing hillclimb_v6_and_export!
+    so_path = cfg.repo_dir / "scripts" / "libfast_feat.so"
+    if not so_path.exists():
+        subprocess.run([
+            "gcc", "-O3", "-march=native", "-shared", "-fPIC",
+            str(cfg.repo_dir / "scripts" / "fast_feat.c"), "-o", str(so_path),
+        ], check=True)
 
     clean_dir = ensure_clean_base_corpus(cfg.repo_dir)
     rows, unlabeled_pool = build_super_corpus(cfg, clean_dir)
